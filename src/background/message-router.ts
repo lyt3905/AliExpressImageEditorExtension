@@ -29,7 +29,7 @@ export type SaveSettingsPayload = {
 export interface MessageHandlers {
   createEditorSession(payload: SessionInput): Promise<{ sessionId: string }>;
   downloadComposite(payload: ExportInput): Promise<{ downloadId: number; filename: string }>;
-  replacePageImage(payload: PageFillInput): Promise<PageFillResult>;
+  replacePageImage(payload: PageFillInput, senderTabId?: number): Promise<PageFillResult>;
   closeEditorTab(payload: { sessionId: string }): Promise<{ closed: number }>;
   getSettings(): Promise<ExtensionSettings>;
   saveSettings(payload: SaveSettingsPayload): Promise<ExtensionSettings>;
@@ -40,7 +40,7 @@ export interface MessageHandlers {
 
 type Handler = (message: ExtensionMessage) => Promise<unknown>;
 
-function buildRoutes(handlers: MessageHandlers): Record<string, Handler> {
+function buildRoutes(handlers: MessageHandlers, senderTabId?: number): Record<string, Handler> {
   return {
     SCAN_ACTIVE_TAB: async () => {
       throw Object.assign(new Error('SCAN_ACTIVE_TAB 由 content script 处理'), {
@@ -57,7 +57,7 @@ function buildRoutes(handlers: MessageHandlers): Record<string, Handler> {
     },
     REPLACE_PAGE_IMAGE: (message) => {
       const payload = (message as { payload: PageFillInput }).payload;
-      return handlers.replacePageImage(payload);
+      return senderTabId == null ? handlers.replacePageImage(payload) : handlers.replacePageImage(payload,senderTabId);
     },
     CLOSE_EDITOR_TAB: (message) => {
       const payload = (message as { payload: { sessionId: string } }).payload;
@@ -100,8 +100,8 @@ function unknownTypeMessage(type: string, routeCount: number): string {
 }
 
 /** Dispatch one message. Exported for unit tests / reuse. */
-export async function dispatchMessage(message: ExtensionMessage, handlers: MessageHandlers): Promise<MessageResponse<unknown>> {
-  const routes = buildRoutes(handlers);
+export async function dispatchMessage(message: ExtensionMessage, handlers: MessageHandlers, senderTabId?: number): Promise<MessageResponse<unknown>> {
+  const routes = buildRoutes(handlers,senderTabId);
   const route = routes[message.type];
   if (!route) {
     return errorResponse(message.requestId, ErrorCode.UNKNOWN, unknownTypeMessage(message.type, Object.keys(routes).length));
@@ -117,12 +117,19 @@ export async function dispatchMessage(message: ExtensionMessage, handlers: Messa
 }
 
 export function registerMessageRouter(handlers: MessageHandlers): void {
-  chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
     if (!message || typeof message !== 'object') return false;
     const candidate = message as ExtensionMessage;
     if (typeof candidate.type !== 'string' || typeof candidate.requestId !== 'string') return false;
+    // Floating search is installed on ordinary websites as well. The editor
+    // and settings RPCs are private to extension documents.
+    if (candidate.type !== 'PING' && (!sender.url?.startsWith(chrome.runtime.getURL('')) || sender.id !== chrome.runtime.id)) return false;
+    if (candidate.type === 'REPLACE_PAGE_IMAGE') {
+      const page = new URL(sender.url!);
+      if (page.pathname !== '/editor/index.html' || page.searchParams.get('session') !== candidate.payload?.sessionId) return false;
+    }
 
-    void dispatchMessage(candidate, handlers).then(
+    void dispatchMessage(candidate, handlers,sender.tab?.id).then(
       (response) => {
         // The caller may be gone by the time its answer is ready. A page fill
         // runs for seconds and the editor now closes itself 10 s after starting

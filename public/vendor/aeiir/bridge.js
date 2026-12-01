@@ -550,6 +550,7 @@
 
     var clickMethods;
     try {
+      if (opts.beforeClick) opts.beforeClick();
       clickMethods = clickElement(found.value, win);
     } catch (err) {
       recorder.fail('DELETE_IMAGE', 'DELETE_CLICK_FAILED',
@@ -783,6 +784,10 @@
       return uploadLocator.findOpenPanelScopes(doc, win).elements[0] || null;
     }
 
+    function alreadyApplied() {
+      return { skipped: true, clicked: false, found: false, galleryApplied: true, text: null };
+    }
+    if (options.galleryApplied && options.galleryApplied()) return Promise.resolve(alreadyApplied());
     if (options.click === false) {
       recorder.notice('CONFIRM_UPLOAD', '已按设置跳过「确认上传」', { skipped: true });
       return Promise.resolve({ skipped: true, clicked: false, found: false, panelClosed: false, text: null });
@@ -813,6 +818,9 @@
         pollInterval: 500,
         observeTarget: doc,
         check: function () {
+          if (options.galleryApplied && options.galleryApplied()) {
+            return { done: true, value: { reason: 'gallery-applied' } };
+          }
           // 一次把「捕获到的弹层 + 所有看得见的上传面板」都试一遍，取最好的结果。
           // 只在一个作用域里找会漏：底部按钮不在「含 input 的最紧祖先」里，
           // 而弹层又可能被 React 换掉。
@@ -885,6 +893,7 @@
         }
       })
       .then(function (waited) {
+        if (waited.value && waited.value.reason === 'gallery-applied') return alreadyApplied();
         var panelGone = !!(waited.value && waited.value.reason === 'panel-gone');
 
         // 超时退出时再补一次整页扫描（按钮可能就在这次轮询和上一次之间出现）：
@@ -942,6 +951,9 @@
       var list = attempts || [];
       var clickMethods = [];
       try {
+        if (options.beforeClick && !options.beforeClick()) {
+          return Promise.resolve({ skipped: true, clicked: false, found: true, text: target.text });
+        }
         clickMethods = clickElement(target.element, win);
       } catch (err) {
         recorder.notice('CONFIRM_UPLOAD', '「确认上传」按钮点击失败：' + (err && err.message ? err.message : String(err)), {
@@ -977,7 +989,7 @@
             clickTargetStillConnected: target.element.isConnected !== false
           });
 
-          if (!closed.ok && list.length < MAX_CONFIRM_CLICK_ATTEMPTS && target.element.isConnected === false) {
+          if (!options.workflow && !closed.ok && list.length < MAX_CONFIRM_CLICK_ATTEMPTS && target.element.isConnected === false) {
             var again = uploadLocator.findConfirmUploadCandidate(doc, win, { capturedScope: capturedScope });
             if (again.ok) {
               return clickUntilClosed(again, waitedMs, list);
@@ -1037,6 +1049,38 @@
     var openPanel = payload.openPanel !== false;
     var removedImage = null;
 
+    var workflow = payload.workflow;
+    var expected = workflow && workflow.before;
+    var continuation = !!workflow && !openPanel;
+    var productDocument = doc;
+    function activeLease() {
+      var lease = productDocument.aieeUploadLease;
+      if (!lease || lease.id !== workflow.leaseId || lease.used) throw Error('上传面板与当前回填会话不一致');
+      return lease;
+    }
+    function gallery() {
+      if (!workflow) return [];
+      var address = new URL(productDocument.location.href);
+      function visibleMatch(selector) {
+        return Array.prototype.some.call(productDocument.querySelectorAll(selector), function (node) {
+          return node.getClientRects().length && productDocument.defaultView.getComputedStyle(node).visibility !== 'hidden';
+        });
+      }
+      if (/login|passport/i.test(address.hostname) || /login|signin/i.test(address.pathname) ||
+          visibleMatch('iframe[src*="/login"],input[type=password]')) throw Error('登录已失效，请完成登录');
+      if (visibleMatch('iframe[src*="captcha"],[id*=captcha],[class*=captcha]')) throw Error('页面要求人机验证');
+      if (address.origin !== 'https://csp.aliexpress.com' ||
+          address.pathname !== '/ait/cn_pop/item_product/product_publish' ||
+          address.searchParams.get('productId') !== workflow.productId ||
+          address.searchParams.get('channelId') !== workflow.channelId ||
+          productDocument.querySelectorAll(SLOT_ROOT_SELECTOR).length !== 1) throw Error('商品、店铺或图片区已变化');
+      return slotsWithin(imageAreaOf(productDocument)).filter(isFilledSlot).map(imageUrlOf);
+    }
+    function checkExpected() {
+      if (workflow && (expected.some(function (url) { return !url; }) || JSON.stringify(gallery()) !== JSON.stringify(expected))) {
+        throw Error('商品图位与任务记录不一致，请人工核实');
+      }
+    }
     function finish(extra) {
       return buildResult(
         Object.assign(
@@ -1053,9 +1097,21 @@
       // ---------- 0. 可选：先删掉第 1 张旧图，腾出空位 ----------
       // 放在开面板之前：删除图标在商品页上（不需要面板），而删除会让图片区重排，
       // 空槽位的上传按钮也会跟着换位置 —— 先删再选槽位才选得准。
-      if (payload.removeFirstImage === true) {
+      if (continuation) {
+        if (win.parent !== win.top || !win.frameElement || !win.frameElement.getClientRects().length ||
+            win.frameElement.ownerDocument !== win.top.document) throw Error('无法核对上传面板所属文档');
+        productDocument = win.top.document;
+        expected = activeLease().expected;
+      }
+      checkExpected();
+      var full = workflow && expected.length === slotsWithin(imageAreaOf(doc)).length;
+      if (workflow && !continuation && (uploadLocator.findOpenPanelScopes(doc, win).markedCount || (full && !payload.removeFirstImage))) {
+        throw Error('请核实已有上传面板或已满的商品图位');
+      }
+      if (payload.removeFirstImage === true && (!workflow || full)) {
         var removal = await removeFirstImage(doc, win, {
           recorder: recorder,
+          beforeClick: checkExpected,
           timeout: payload.deleteTimeout
         });
         if (!removal.ok) {
@@ -1063,6 +1119,7 @@
           return finish({ stage: removeFailure.stage, code: removeFailure.code, message: removeFailure.message });
         }
         removedImage = removal.removed;
+        if (workflow) { root.aieeDeletedFirst = workflow; expected = expected.slice(1); }
       }
 
       // ---------- 1. 打开上传面板 ----------
@@ -1081,7 +1138,7 @@
         var openModal = openZone && openZone.ok
           ? uploadLocator.findModalScope(doc, openZone.element, win)
           : null;
-        var reuseOpenPanel = !!(openModal && openModal.element);
+        var reuseOpenPanel = !workflow && !!(openModal && openModal.element);
 
         if (!choice && !reuseOpenPanel) {
           var slots = surveySlots(doc);
@@ -1119,6 +1176,8 @@
         } else {
           var clickMethods;
           try {
+            checkExpected();
+            if (workflow) productDocument.aieeUploadLease = { id: workflow.leaseId, expected: expected, used: false };
             clickMethods = clickElement(choice.item.element, win);
           } catch (err) {
             recorder.fail('OPEN_PANEL', 'UPLOAD_BUTTON_CLICK_FAILED', err && err.message ? err.message : String(err), {
@@ -1187,6 +1246,12 @@
       // ---------- 4. 注入文件 ----------
       // 预览基线必须在注入之前取：部分页面在 change / drop 里同步渲染缩略图，
       // 晚取会把新增的那张算进基线，导致漏判。
+      checkExpected();
+      if (workflow) {
+        if (continuation && (doc.querySelectorAll('.material-center-upload-drag').length !== 1 ||
+            !dropZone.element.matches('.material-center-upload-drag'))) throw Error('上传区域不明确');
+        activeLease().used = true;
+      }
       var previewBaseline = fileInjector.countPreviews(doc);
       var injected =
         strategy === 'drop-zone'
@@ -1240,11 +1305,24 @@
         recorder: recorder,
         buttonScope: modalScope || panelScope,
         isPanelOpen: makePanelProbe(dropZone.element, modalScope, doc, win),
-        click: payload.confirmUploadClick,
+        workflow: !!workflow,
+        galleryApplied: workflow ? function () {
+          var images = gallery();
+          var novel = images.filter(function (url) { return workflow.before.indexOf(url) < 0; });
+          return novel.length === 1 && /^https?:/.test(novel[0]) &&
+            JSON.stringify(images.filter(function (url) { return url !== novel[0]; })) === JSON.stringify(expected);
+        } : null,
+        beforeClick: workflow ? function () {
+          var images = gallery();
+          if (images.some(function (url) { return workflow.before.indexOf(url) < 0; })) return false;
+          checkExpected();
+          return true;
+        } : null,
+        click: payload.confirmUploadClick && (!workflow || upload.confirmed),
         timeout: payload.confirmTimeout
       });
 
-      var confirmed = !!upload.confirmed && (confirm.clicked || confirm.panelGone || confirm.skipped);
+      var confirmed = !!confirm.galleryApplied || (!!upload.confirmed && (confirm.clicked || confirm.panelGone || confirm.skipped));
       return finish({
         ok: true,
         status: confirmed ? 'success' : 'unconfirmed',

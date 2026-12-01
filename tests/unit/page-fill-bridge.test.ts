@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// @vitest-environment-options {"url": "https://seller.aliexpress.com/product/publish.htm"}
+// @vitest-environment-options {"url": "https://csp.aliexpress.com/ait/cn_pop/item_product/product_publish?productId=1&channelId=2"}
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -871,6 +871,67 @@ describe('page-fill bridge — remove first image', () => {
     vi.useRealTimers();
   });
 
+  function snapshot() {
+    const before = Array.from(document.querySelectorAll('.imageUploadWrap .sell-o-image-item'))
+      .map(slot => slot.querySelector('img')?.src).filter((url): url is string => !!url);
+    return {productId:'1',channelId:'2',before};
+  }
+  it('binds a child document to the original product and consumes its upload lease once', async () => {
+    const workflow = {...snapshot(),leaseId:'child-test'};
+    const frame = document.createElement('iframe');
+    Object.defineProperty(frame,'getClientRects',{value:()=>[{}]});
+    document.querySelector('.imageUploadWrap')!.addEventListener('click', () => document.body.append(frame), {once:true});
+    const initial = await page.bridge.runFill(fillRequest({workflow,panelTimeout:30}));
+    expect(initial.code).toBe('UPLOAD_PANEL_NOT_FOUND');
+    const child = frame.contentWindow as Window & typeof globalThis & {AEIIR:{pageFillBridge:Bridge}};
+    for (const file of VENDOR_FILES) child.eval(readFileSync(resolve(VENDOR_ROOT,file),'utf-8'));
+    child.document.body.innerHTML = '<div class="material-center-modal"><div class="material-center-upload-drag">点击此处或者将文件拖至此处</div><input type="file" accept="image/png"><div class="material-center-upload-list"></div><button>确认上传</button></div>';
+    const field = child.document.querySelector('input')!;
+    const change = vi.fn(() => {
+      child.document.querySelector('.material-center-upload-list')!.innerHTML = '<div class="material-center-upload-list-item"><img src="blob:preview"></div>';
+      const img = new Image();
+      img.src = 'https://cdn.example/from-child';
+      document.querySelector('.imageUploadWrap .sell-o-image-item:not(.has-url)')!.append(img);
+    });
+    field.onchange = change;
+    const input = fillRequest({workflow,openPanel:false});
+    const stale = await child.AEIIR.pageFillBridge.runFill({...input,workflow:{...workflow,leaseId:'stale'}});
+    expect(stale.ok).toBe(false);
+    const applied = await child.AEIIR.pageFillBridge.runFill(input);
+    expect(applied.status,applied.message).toBe('success');
+    expect(change).toHaveBeenCalledTimes(1);
+    expect((await child.AEIIR.pageFillBridge.runFill(input)).ok).toBe(false);
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+  it.each([true,false])('a guarded full gallery deletes only when authorized (%s)', async (allow) => {
+    fillAllSlots();
+    const workflow = snapshot();
+    const panel = installFakeUploadPanel();
+    const deletes = installShiftForwardOnDelete();
+    const result = await page.bridge.runFill(fillRequest({workflow,removeFirstImage:allow}));
+    expect(result.ok).toBe(allow);
+    expect(deletes.deletes).toBe(allow ? 1 : 0);
+    expect(panel.confirmClicks).toBe(allow ? 1 : 0);
+    if (allow) {
+      const retry = await page.bridge.runFill(fillRequest({workflow,removeFirstImage:true}));
+      expect(retry.ok).toBe(false);
+      expect(deletes.deletes).toBe(1);
+      expect(panel.injected).toHaveLength(1);
+    }
+  });
+  it('a guarded fill never confirms twice when the gallery already contains the uploaded image', async () => {
+    const workflow = snapshot();
+    const panel = installFakeUploadPanel();
+    document.addEventListener('change', () => {
+      const img = new Image();
+      img.src = 'https://cdn.example/uploaded.png';
+      document.querySelector('.imageUploadWrap .sell-o-image-item:not(.has-url)')!.append(img);
+    }, {once:true});
+    const result = await page.bridge.runFill(fillRequest({workflow}));
+    expect(result.ok).toBe(true);
+    expect(panel.injected).toHaveLength(1);
+    expect(panel.confirmClicks).toBe(0);
+  });
   it('does not delete anything when the area still has a free slot', async () => {
     // The 5-image case, and the reason this rule exists: with slot 5 already empty
     // there is nothing to free, and deleting the first image shifted the rest

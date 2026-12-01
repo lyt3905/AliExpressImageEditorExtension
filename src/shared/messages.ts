@@ -210,6 +210,7 @@ export function sendToFrame(
   tabId: number,
   frameId: number,
   message: PageFillMessage,
+  documentId?: string,
 ): Promise<PageFillBridgeResult> {
-  return chrome.tabs.sendMessage(tabId, message, { frameId }) as Promise<PageFillBridgeResult>;
+  return chrome.tabs.sendMessage(tabId, message, documentId ? {documentId} : {frameId}) as Promise<PageFillBridgeResult>;
 }

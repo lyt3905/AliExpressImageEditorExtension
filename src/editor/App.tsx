@@ -88,6 +88,7 @@ import { LayerPanel } from './components/LayerPanel';
 import { MaterialPanel } from './components/MaterialPanel';
 import { Toolbar } from './components/Toolbar';
 import { autoCloseStep } from './state/auto-close';
+import { startPreparationDeadline } from './state/preparation-deadline';
 import { autoComposeStep, countForeignLayers } from './state/auto-compose';
 import {
   createEditorState,
@@ -189,7 +190,30 @@ function supportSlotsOf(template: LayoutTemplate): SupportSlotRequest[] {
     }));
 }
 
-export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSearchParams(window.location.search).get('session'), []);
+export function App(): JSX.Element {
+  const parameters = useMemo(() => new URLSearchParams(window.location.search), []);
+  const sessionId = parameters.get('session');
+  const workflow = parameters.get('workflow') === '1';
+  const manualTakeover = parameters.get('manual') === '1';
+  const workflowStarted = useRef(false);
+  const [manualReason, setManualReason] = useState('');
+  const reportWorkflow = useCallback(async (type: string, error?: string) => {
+    const reply = await chrome.runtime.sendMessage({ type, sessionId, error });
+    if (!reply?.ok) throw new Error(reply?.error || '任务状态未确认');
+  }, [sessionId]);
+  const deadline = useRef<ReturnType<typeof startPreparationDeadline> | null>(null);
+  const reportPreparationFailure = useCallback((error: string) => {
+    deadline.current?.stop();
+    workflowStarted.current = true;
+    setManualReason(error);
+    void reportWorkflow('workflow-error', error).catch(() => undefined);
+  }, [reportWorkflow]);
+  useEffect(() => {
+    if (!workflow) return;
+    const timer = startPreparationDeadline(() => reportPreparationFailure('准备主图超时，请检查素材或转为手动编辑'));
+    deadline.current = timer;
+    return () => { timer.stop(); };
+  }, [workflow, reportPreparationFailure]);
   const {
     loading,
     fatalError,
@@ -206,6 +230,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   // ---- brand registry (logos are EditorMaterials of a special kind)
   const [brands, setBrands] = useState<BrandMeta[]>([]);
   const [brandMaterials, setBrandMaterials] = useState<EditorMaterial[]>([]);
+  const [brandLoadState, setBrandLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [activeBrandId, setActiveBrandId] = useState<string | null>(null);
 
   /**
@@ -272,7 +297,12 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         }
       }
       if (cancelled) return;
-      await loadBrandMaterials();
+      try {
+        await loadBrandMaterials();
+        if (!cancelled) setBrandLoadState('ready');
+      } catch {
+        if (!cancelled) setBrandLoadState('failed');
+      }
     })();
     return () => {
       cancelled = true;
@@ -319,7 +349,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * Kept as editor state rather than persisted: an unpersisted default means the
    * checkbox is impossible to leave in a surprising state across sessions.
    */
-  const [removeFirstImage, setRemoveFirstImage] = useState(true);
+  const [removeFirstImage, setRemoveFirstImage] = useState(() => !manualTakeover || parameters.get('removeFirst') !== '0');
 
   // ---- 智能排版 (template composition)
   const [templateKey, setTemplateKey] = useState<string>(DEFAULT_TEMPLATE_KEY);
@@ -1650,8 +1680,9 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   ]);
 
   useEffect(() => {
-    if (autoComposeRef.current !== 'idle' || composeBusy) return;
+    if (manualTakeover || autoComposeRef.current !== 'idle' || composeBusy) return;
 
+    if (workflow && (progress.waiting || progress.active)) return;
     const step = autoComposeStep({
       hydrated: hydratedRef.current,
       existingLayerCount: foreignLayerCount,
@@ -2023,7 +2054,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * that cannot be written must never look like a broken 生成主图.
    */
   useEffect(() => {
-    if (!pendingResultCache || state.exporting) return;
+    if (workflow || !pendingResultCache || state.exporting) return;
     const pictures = document.layers.filter(
       (layer): layer is ImageLayer => layer.kind !== 'text' && layer.kind !== 'plate',
     );
@@ -2204,13 +2235,13 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     // early return (canvas not ready, an oversized PNG) settles at once, so it
     // still closes on the 10 s mark — while a fill that really runs holds the
     // close off until it is done.
-    startAutoClose();
+    if (!workflow && !manualTakeover) startAutoClose();
     setFilling(true);
     dispatch({ type: 'SET_EXPORTING', exporting: true });
 
     try {
       const composed = await composePng();
-      if (!composed) return;
+      if (!composed) throw new Error('画布尚未就绪');
 
       if (composed.blob.size > PAGE_FILL_MAX_BYTES) {
         throw new AppError(
@@ -2219,6 +2250,16 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         );
       }
 
+      if (workflow) {
+        if (currentResultKey) {
+          await composeCache.putResult(currentResultKey, composed.blob)
+            .then(() => setResultCachedAt(Date.now())).catch(() => undefined);
+        }
+        setPendingResultCache(false);
+        if (!deadline.current?.isPreparing()) return;
+        await reportWorkflow('workflow-before-fill');
+        if (!deadline.current?.beginFill()) return;
+      }
       const response = await sendToBackground<PageFillResult>({
         type: 'REPLACE_PAGE_IMAGE',
         requestId: createRequestId('fill'),
@@ -2244,6 +2285,13 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       // overwritten an existing image"). Styling it as an error is deliberate —
       // this is the one outcome the user must not skim past.
       const warning = result.warnings[0];
+      if (workflow) {
+        if (warning || result.status !== 'success') throw new Error(warning || result.message);
+        await reportWorkflow('workflow-filled');
+        // Close only this acknowledged temporary editor, never another same-session tab.
+        const current = new URL(window.location.href);
+        if (current.searchParams.get('workflow') === '1' && current.searchParams.get('session') === sessionId) window.close();
+      }
       if (warning) {
         showNotice({ kind: 'error', text: `回填完成，但需确认：${warning}` });
       } else {
@@ -2253,24 +2301,73 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         });
       }
     } catch (error) {
+      if (workflow) {
+        deadline.current?.stop();
+        setManualReason(messageOf(error));
+        await reportWorkflow('workflow-error', messageOf(error)).catch(() => undefined);
+      }
       showNotice({ kind: 'error', text: `回填失败：${messageOf(error)}` });
     } finally {
       setFilling(false);
       dispatch({ type: 'SET_EXPORTING', exporting: false });
       // Releasing the hold only now is the whole point: the product page has
       // stopped being touched, so this tab is finally safe to close.
-      noteFillSettled();
+      if (!workflow && !manualTakeover) noteFillSettled();
     }
-  }, [composePng, noteFillSettled, removeFirstImage, sessionId, showNotice, startAutoClose]);
+  }, [composePng, noteFillSettled, removeFirstImage, sessionId, showNotice, startAutoClose, workflow, manualTakeover, reportWorkflow, currentResultKey, composeCache]);
+
+  useEffect(() => {
+    if (!workflow || workflowStarted.current) return;
+    const expired = autoGiveUpElapsed && (progress.active > 0 || progress.waiting > 0);
+    const matched = matchBrandByTitleDetailed(brands, session?.productTitle || '');
+    const brandLayerReady = !matched || document.layers.some(layer => layer.kind === 'brand' &&
+      layer.materialId === 'material-brand-' + matched.brand.id);
+    const missingLogo = brandLoadState === 'ready' && matched && !brandMaterials.some(
+      material => material.id === 'material-brand-' + matched.brand.id);
+    const error = fatalError || watermark.error ||
+      (brandLoadState === 'failed' || missingLogo ? '品牌商标素材未能读取' : '') ||
+      (progress.failed && !progress.active && !progress.waiting ? '部分商品素材抠图失败，请检查素材' : '') ||
+      (expired ? '抠图未在期限内完成' : '') ||
+      (autoPhase === 'done' && !composePlan ? composeError || '未生成新的主图' : '');
+    if (error) {
+      reportPreparationFailure(String(error));
+      return;
+    }
+    if (autoPhase !== 'done' || !composePlan || brandLoadState !== 'ready') return;
+    const pictures = document.layers.filter((layer): layer is ImageLayer => layer.kind !== 'text' && layer.kind !== 'plate');
+    const watermarkReady = !watermark.loading && (!watermark.enabled || !watermark.activeId || (watermark.layer && watermark.image));
+    if (!watermarkReady || !brandLayerReady || !pictures.length || pictures.some(layer => !imageForLayer(layer))) {
+      return;
+    }
+    workflowStarted.current = true;
+    void handleFillPage();
+  }, [workflow, progress, autoGiveUpElapsed, fatalError, autoPhase, composePlan, composeError,
+    brands, brandMaterials, brandLoadState, session, watermark, document.layers, imageForLayer, handleFillPage, reportPreparationFailure]);
+
+  const openManual = async () => {
+    try {
+      await reportWorkflow('workflow-open-manual');
+      const address = new URL(window.location.href);
+      address.searchParams.delete('workflow');
+      address.searchParams.set('manual', '1');
+      address.searchParams.set('removeFirst', removeFirstImage ? '1' : '0');
+      window.location.replace(address.href);
+    } catch (error) {
+      setManualReason(messageOf(error));
+    }
+  };
+  const manualControl = workflow && (
+    <button type="button" disabled={filling} onClick={() => void openManual()}>转为手动编辑</button>
+  );
 
   if (!sessionId) {
     return <FatalScreen title="缺少 session 参数" detail="请从 AliExpress 商品页点击插件图标重新进入。" />;
   }
   if (loading) {
-    return <FatalScreen title="正在加载会话…" detail="正在从本地读取原图与抠图结果。" />;
+    return <FatalScreen title="正在加载会话…" detail={manualReason || "正在从本地读取原图与抠图结果。"}>{manualReason && manualControl}</FatalScreen>;
   }
   if (fatalError) {
-    return <FatalScreen title="无法打开编辑器" detail={fatalError} />;
+    return <FatalScreen title="无法打开编辑器" detail={manualReason || fatalError}>{manualControl}</FatalScreen>;
   }
 
   return (
@@ -2301,10 +2398,12 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         onExport={() => void handleExport()}
         removeFirstImage={removeFirstImage}
         onToggleRemoveFirstImage={setRemoveFirstImage}
-        onFillPage={() => void handleFillPage()}
+        onFillPage={() => workflow ? showNotice({kind: 'error', text: '自动任务由任务面板控制'}) : void handleFillPage()}
       />
 
       <div className="status-bar">
+        {manualControl}
+        {manualReason && <span role="alert">{manualReason}</span>}
         <div className="status-bar__progress">
           <span>
             抠图进度：{progress.success + progress.failed}/{progress.total}
@@ -2436,12 +2535,13 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   );
 }
 
-function FatalScreen({ title, detail }: { title: string; detail: string }): JSX.Element {
+function FatalScreen({ title, detail, children }: { title: string; detail: string; children?: React.ReactNode }): JSX.Element {
   return (
     <div className="editor">
       <div className="options">
         <h1>{title}</h1>
         <p className="hint">{detail}</p>
+        {children}
       </div>
     </div>
   );

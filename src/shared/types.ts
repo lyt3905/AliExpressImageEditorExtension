@@ -491,6 +491,7 @@ export interface PageFillStageRecord {
  * close it.
  */
 export interface PageFillRequest {
+  workflow?: { productId: string; channelId: string; before: string[]; documentId?: string; leaseId?: string };
   dataUrl: string;
   fileMeta: { name: string; type: string; size: number };
   openPanel: boolean;

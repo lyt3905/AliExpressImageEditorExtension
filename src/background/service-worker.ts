@@ -19,7 +19,9 @@ import type { ScannedImage, SessionImage } from '../shared/types';
 import { evaluatePageGate } from '../shared/page-gate';
 import { downloadImageBlob, runWithConcurrency } from './download-manager';
 import { closeEditorTabs } from './editor-tab';
+import { registerWorkflow } from './workflow';
 import { registerMessageRouter, type MessageHandlers } from './message-router';
+import { registerQuickSearchAndAutoItem } from './quick-search-autoitem';
 import { fillPageImage } from './page-filler';
 import { buildSessionRecord, createSessionId, openEditorTab, readSessionMeta, saveSessionMeta } from './session-manager';
 import { putBlob, putSession } from '../services/indexed-db';
@@ -104,7 +106,7 @@ async function scanTab(tabId: number): Promise<{
 
 // ---------------------------------------------------------------- main flow
 
-export async function runScanFlow(tab: chrome.tabs.Tab): Promise<void> {
+export async function runScanFlow(tab: chrome.tabs.Tab, workflowSession?: string): Promise<number | undefined> {
   const tabId = tab.id;
 
   if (typeof tabId !== 'number') throw new AppError(ErrorCode.NO_ACTIVE_TAB, '找不到当前标签页');
@@ -170,7 +172,10 @@ export async function runScanFlow(tab: chrome.tabs.Tab): Promise<void> {
     throw new AppError(ErrorCode.NO_IMAGES, `未能下载任何商品主图${failures.length ? `（${failures[0]}）` : ''}`);
   }
 
-  const sessionId = createSessionId();
+  if (workflowSession && failures.length) {
+    throw new AppError(ErrorCode.NO_IMAGES, `部分原图未能读取，请检查后重试（${failures[0]}）`);
+  }
+  const sessionId = workflowSession || createSessionId();
   const record = buildSessionRecord({
     id: sessionId,
     sourceTabId: tabId,
@@ -192,8 +197,9 @@ export async function runScanFlow(tab: chrome.tabs.Tab): Promise<void> {
     ...(record.onlyKits ? { onlyKits: true } : {}),
   });
 
-  await openEditorTab(sessionId);
+  const editor = await openEditorTab(sessionId, Boolean(workflowSession));
   await setBadge('', `${EXTENSION_TITLE}：已下载 ${sessionImages.length} 张图片`);
+  return editor.id;
 }
 
 // ---------------------------------------------------------------- message handlers
@@ -240,7 +246,7 @@ const handlers: MessageHandlers = {
    * page to the front, so the editor's status bar may not be visible when the
    * result comes back.
    */
-  async replacePageImage(payload) {
+  async replacePageImage(payload, senderTabId) {
     const meta = await readSessionMeta(payload.sessionId);
     if (!meta) {
       throw new AppError(ErrorCode.SESSION_NOT_FOUND, '会话已过期，请从商品页重新点击插件图标进入编辑器');
@@ -248,13 +254,14 @@ const handlers: MessageHandlers = {
 
     await setBadge('…', `${EXTENSION_TITLE}：正在把图片回填到商品页…`);
     try {
-      const result = await fillPageImage(payload, meta);
+      const guard = await workflow.claimFill(payload.sessionId, senderTabId);
+      const result = await fillPageImage(payload, meta, guard);
       /*
         账本记在后台，不记在编辑器里：回填成功后编辑器可能立刻自己关掉
         （`auto-close.ts`），而那一次记录必须比标签页活得久。失败不进这张表 ——
         那是错误记录的事；这张表回答的是"哪些商品已经换过主图"。
       */
-      if (result.status !== 'failed') {
+      if (!guard && result.status !== 'failed') {
         await recordFill({
           productCode: meta.productCode,
           title: meta.productTitle ?? '',
@@ -339,11 +346,13 @@ const handlers: MessageHandlers = {
 
 // ---------------------------------------------------------------- wiring
 
+const workflow = registerWorkflow(runScanFlow);
 chrome.action.onClicked.addListener((tab) => {
-  void runScanFlow(tab).catch((error) => reportFailure(error));
+  void workflow.click(tab).catch((error) => reportFailure(error));
 });
 
 registerMessageRouter(handlers);
+registerQuickSearchAndAutoItem();
 
 // Printed so the running build can be identified from the service worker's own
 // console. An extension can be reloaded from chrome://extensions far less often

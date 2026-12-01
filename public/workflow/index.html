@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>商品主图任务</title><link rel="stylesheet" href="panel.css"><script defer src="panel.js"></script>
+</head>
+<body><main>
+  <header><h1 id="heading">商品主图任务</h1><p id="summary" role="status">正在读取任务…</p></header>
+  <p id="error" role="alert" hidden></p>
+  <section id="workspace" hidden aria-label="任务商品">
+    <div class="controls">
+      <label id="mode"><input id="direct" type="checkbox"> <span id="mode-label">换好后直接提交</span></label>
+      <p id="mode-note"></p>
+      <div class="actions"><button id="start" hidden>开始处理</button><button id="pause" hidden>暂停任务</button><button id="resume" hidden>继续任务</button></div>
+    </div>
+    <label id="select-label" hidden><input type="checkbox" id="all"> 全选本页</label>
+    <ul id="items" aria-label="商品清单"></ul>
+  </section>
+</main></body></html>
