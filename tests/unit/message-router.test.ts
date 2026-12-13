@@ -34,12 +34,16 @@ function makeHandlers(overrides: Partial<MessageHandlers> = {}): MessageHandlers
     replacePageImage: async () => pageFillResult(),
     closeEditorTab: async () => ({ closed: 1 }),
     getSettings: async () => ({
+      directSubmit: false,
+      singleDirectSubmit: false,
       serverUrl: 'https://cutout.test',
       username: 'admin',
       brandCatalogUrl: '',
       vision: [{ baseUrl: 'http://127.0.0.1:8788/v1', model: 'glm-5.3', apiKey: '' }],
     }),
     saveSettings: async (payload) => ({
+      directSubmit: payload.directSubmit === true,
+      singleDirectSubmit: payload.singleDirectSubmit === true,
       serverUrl: payload.serverUrl,
       username: payload.username,
       brandCatalogUrl: payload.brandCatalogUrl ?? '',

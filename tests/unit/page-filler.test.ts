@@ -269,37 +269,40 @@ describe('successWarnings', () => {
 interface ScriptCall {
   allFrames?: boolean;
   frameIds?: number[];
+  documentIds?: string[];
   files?: string[];
   hasFunc: boolean;
 }
 
 interface ChromePlan {
-  frames?: Array<{ frameId: number; signals: FrameSignals }>;
+  frames?: Array<{ frameId: number; signals: FrameSignals; documentId?: string }>;
   tabUrl?: string | null;
   /** Answer for the injected bridge, per attempt (1-based). */
   bridge?: (attempt: number, frameId: number, payload: PageFillRequest) => PageFillBridgeResult;
 }
 
-function installChrome(plan: ChromePlan): { scriptCalls: ScriptCall[]; bridgePayloads: PageFillRequest[] } {
+function installChrome(plan: ChromePlan): { scriptCalls: ScriptCall[]; bridgePayloads: PageFillRequest[]; messagesTo: object[] } {
   const scriptCalls: ScriptCall[] = [];
+  const messagesTo: object[] = [];
   const bridgePayloads: PageFillRequest[] = [];
   let attempts = 0;
 
   const chromeMock = {
     scripting: {
       executeScript: async (options: {
-        target: { tabId: number; allFrames?: boolean; frameIds?: number[] };
+        target: { tabId: number; allFrames?: boolean; frameIds?: number[]; documentIds?: string[] };
         func?: unknown;
         files?: string[];
       }) => {
         scriptCalls.push({
           allFrames: options.target.allFrames,
           frameIds: options.target.frameIds,
+          documentIds: options.target.documentIds,
           files: options.files,
           hasFunc: typeof options.func === 'function',
         });
         if (typeof options.func === 'function') {
-          return (plan.frames ?? []).map((frame) => ({ frameId: frame.frameId, result: frame.signals }));
+          return (plan.frames ?? []).map((frame) => ({ frameId: frame.frameId, documentId: frame.documentId, result: frame.signals }));
         }
         return [{ frameId: options.target.frameIds?.[0] ?? 0 }];
       },
@@ -310,7 +313,8 @@ function installChrome(plan: ChromePlan): { scriptCalls: ScriptCall[]; bridgePay
         return { id: 42, url: plan.tabUrl ?? PRODUCT_URL };
       },
       update: async () => ({ id: 42 }),
-      sendMessage: async (_tabId: number, message: { type: string; payload: PageFillRequest }) => {
+      sendMessage: async (_tabId: number, message: { type: string; payload: PageFillRequest }, target: object) => {
+        messagesTo.push(target);
         attempts += 1;
         bridgePayloads.push(message.payload);
         expect(message.type).toBe(PAGE_FILL_MESSAGE_TYPE);
@@ -320,7 +324,7 @@ function installChrome(plan: ChromePlan): { scriptCalls: ScriptCall[]; bridgePay
   };
 
   (globalThis as unknown as Record<string, unknown>).chrome = chromeMock;
-  return { scriptCalls, bridgePayloads };
+  return { scriptCalls, bridgePayloads, messagesTo };
 }
 
 const SESSION: EditorSessionMeta = {
@@ -359,6 +363,62 @@ const panelMissing = (): PageFillBridgeResult =>
 describe('fillPageImage', () => {
   beforeEach(() => {
     delete (globalThis as unknown as Record<string, unknown>).chrome;
+  });
+
+  it('continues a guarded fill in the only newly visible same-origin child panel without reopening or deleting', async () => {
+    let opened = false;
+    const top = {frameId:0,documentId:'main',signals:signals({uploadWrapCount:1,slotCount:6})};
+    const child = {frameId:7,documentId:'iframe',signals:signals({visiblePanelZones:1,boundChildPanel:true,dropZoneCount:1})};
+    const {bridgePayloads,scriptCalls,messagesTo} = installChrome({
+      get frames() {return opened ? [top,child] : [top];},
+      bridge:(attempt) => {opened = true;return attempt === 1 ? panelMissing() : successResult();},
+    });
+    const guard = {productId:'1',channelId:'2',documentId:'main',before:['https://cdn.example/a.jpg']};
+    await fillPageImage({...FILL_INPUT,removeFirstImage:true},SESSION,guard);
+    expect(scriptCalls.filter(call=>call.files).map(call=>call.documentIds)).toEqual([['main'],['iframe']]);
+    expect(messagesTo).toEqual([{documentId:'main'},{documentId:'iframe'}]);
+    expect(bridgePayloads[1]).toMatchObject({openPanel:false,removeFirstImage:false,workflow:guard});
+    expect(bridgePayloads[1].workflow?.leaseId).toBe(bridgePayloads[0].workflow?.leaseId);
+  });
+  it('refuses a reloaded source before a page mutation, including during a frame hop', async () => {
+    const guard = {productId:'1',channelId:'2',documentId:'original',before:['https://cdn.example/a']};
+    let navigated = false;
+    const {bridgePayloads} = installChrome({
+      get frames() {return [{frameId:0,documentId:navigated?'reloaded':'original',signals:signals({uploadWrapCount:1,slotCount:6})}];},
+      bridge:() => {navigated = true;return panelMissing();},
+    });
+    await expect(fillPageImage(FILL_INPUT, SESSION, guard)).rejects.toThrow('重新加载');
+    expect(bridgePayloads).toHaveLength(1);
+    await expect(fillPageImage(FILL_INPUT, SESSION, guard)).rejects.toThrow('重新加载');
+    expect(bridgePayloads).toHaveLength(1);
+  });
+  it('resumes a late panel in the original document with the same lease and one delete', async () => {
+    const guard = {productId:'1', channelId:'2', documentId:'original', before:['https://cdn.example/a']};
+    let probes = 0;
+    const {bridgePayloads, messagesTo} = installChrome({
+      get frames() {
+        probes++;
+        return [{frameId:0, documentId:'original', signals:signals({
+          uploadWrapCount:1, visiblePanelZones:probes >= 3 ? 1 : 0,
+        })}];
+      },
+      bridge: attempt => attempt === 1 ? panelMissing() : successResult(),
+    });
+    await fillPageImage({...FILL_INPUT,removeFirstImage:true}, SESSION, guard);
+    expect(messagesTo).toEqual([{documentId:'original'}, {documentId:'original'}]);
+    expect(bridgePayloads.map(p => [p.openPanel,p.removeFirstImage])).toEqual([[true,true],[false,false]]);
+    expect(bridgePayloads[0].workflow?.leaseId).toBe(bridgePayloads[1].workflow?.leaseId);
+  });
+  it.each([true,false])('rejects preexisting or ambiguous panel candidates', async (existing) => {
+    let opened = false;
+    const top = {frameId:0,signals:signals({uploadWrapCount:1,slotCount:6})};
+    const panel = {frameId:7,signals:signals({visiblePanelZones:1,boundChildPanel:true,dropZoneCount:1})};
+    const {bridgePayloads} = installChrome({
+      get frames() { return existing ? [top,panel] : opened ? [top,panel,{...panel,frameId:8}] : [top]; },
+      bridge:() => {opened = true;return panelMissing();},
+    });
+    await expect(fillPageImage(FILL_INPUT, SESSION,{productId:'1',channelId:'2',before:['image']})).rejects.toThrow(/上传面板/);
+    expect(bridgePayloads).toHaveLength(existing ? 0 : 1);
   });
 
   it('injects the whole vendor chain into the product-form frame and reports where it ran', async () => {

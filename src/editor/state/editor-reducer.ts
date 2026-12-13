@@ -30,6 +30,7 @@ import type {
   TextLayer,
 } from '../../shared/types';
 import type { MeasureText } from '../../services/composition/text-fit';
+import {samePrivateRevision, type PrivateTemplateEntry} from '../../services/composition/templates/private-directory';
 import { isNormalizedEffects, normalizeImageEffects } from '../../services/image-effects';
 import { normalizeBackgroundColor } from '../../services/document-background';
 import {
@@ -56,6 +57,7 @@ import {
 export const MAX_INITIAL_UPSCALE = 2;
 
 export interface EditorState {
+  privateArtwork?: {entry: PrivateTemplateEntry; publicHistory: HistoryState; publicSelection: string | null};
   history: HistoryState;
   selectedLayerId: string | null;
   /** true = preview on white; false = preview on the checkerboard. */
@@ -286,7 +288,8 @@ export type EditorAction =
    * first drag goes to whatever is under the pointer — usually the backdrop plate,
    * which moves invisibly behind the product and reads as "拖动没反应".
    */
-  | { type: 'APPLY_PLAN'; layers: EditorLayer[]; selectLayerId?: string | null; background?: string }
+  | { type: 'APPLY_PLAN'; layers: EditorLayer[]; keepCurrentBrands?: boolean; selectLayerId?: string | null; background?: string; postProcessing?: EditorDocument['postProcessing']; privateEntry?: PrivateTemplateEntry }
+  | { type: 'REVOKE_PRIVATE_ARTWORK' }
   | { type: 'DELETE_LAYER'; layerId: string }
   | { type: 'UPDATE_LAYER'; layerId: string; patch: LayerPatch }
   | { type: 'COMMIT_LAYER'; layerId: string; patch: LayerPatch }
@@ -324,9 +327,23 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 
     case 'APPLY_PLAN': {
       if (action.layers.length === 0) return state;
+      const checkpoint = state.privateArtwork;
+      const sameScope = checkpoint && action.privateEntry && samePrivateRevision(checkpoint.entry, action.privateEntry);
+      const history = checkpoint && !sameScope ? checkpoint.publicHistory : state.history;
+      const privateArtwork = action.privateEntry
+        ? sameScope ? checkpoint : {
+          entry:action.privateEntry, publicHistory:history, publicSelection:checkpoint ? checkpoint.publicSelection : state.selectedLayerId,
+        }
+        : undefined;
       const document: EditorDocument = {
-        ...state.history.present,
-        layers: action.layers,
+        ...history.present,
+        // Logo loading can finish while composition is awaiting AI. Read the
+        // latest layers in the selected history, including removals and edits.
+        layers: action.keepCurrentBrands
+          ? [...action.layers.filter(layer => layer.kind !== 'brand'),
+             ...history.present.layers.filter(layer => layer.kind === 'brand')]
+          : action.layers,
+        postProcessing: action.postProcessing,
         ...(action.background !== undefined
           ? { background: normalizeBackgroundColor(action.background) }
           : {}),
@@ -334,9 +351,15 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const selected = action.selectLayerId ?? null;
       return {
         ...state,
-        history: pushHistory(state.history, document),
+        privateArtwork,
+        history: pushHistory(history, document),
         selectedLayerId: document.layers.some((layer) => layer.id === selected) ? selected : null,
       };
+    }
+
+    case 'REVOKE_PRIVATE_ARTWORK': {
+      const artwork = state.privateArtwork;
+      return artwork ? {...state, privateArtwork:undefined, history:artwork.publicHistory, selectedLayerId:artwork.publicSelection} : state;
     }
 
     case 'DELETE_LAYER': {
@@ -692,6 +715,9 @@ export function restoreTextLayer(raw: Record<string, unknown>): TextLayer | null
 const DEFAULT_PLATE_FILL = '#F5F5F5';
 
 export interface PlateSpec {
+  canvasBorder?: true;
+  stroke?: string;
+  strokeWidth?: number;
   width: number;
   height: number;
   fill: string;
@@ -717,7 +743,9 @@ export function createPlateLayer(spec: PlateSpec): PlateLayer {
     width: Math.max(1, spec.width),
     height: Math.max(1, spec.height),
     fill: spec.fill,
+    ...(spec.canvasBorder ? {canvasBorder: true as const} : {}),
     cornerRadius: Math.max(0, spec.cornerRadius),
+    ...(spec.stroke && spec.strokeWidth ? { stroke: spec.stroke, strokeWidth: spec.strokeWidth } : {}),
     scale: spec.scale ?? 1,
     rotation: spec.rotation ?? 0,
     flipX: false,
@@ -735,8 +763,11 @@ export function restorePlateLayer(raw: Record<string, unknown>): PlateLayer | nu
     // A zero size would be unselectable and unremovable on the canvas.
     width: positiveNumber(raw.width, 120),
     height: positiveNumber(raw.height, 120),
-    fill: pickColor(raw.fill, DEFAULT_PLATE_FILL),
+    fill: raw.canvasBorder === true ? 'transparent' : pickColor(raw.fill, DEFAULT_PLATE_FILL),
+    ...(raw.canvasBorder === true ? {canvasBorder: true as const} : {}),
     cornerRadius: Math.max(0, finiteNumber(raw.cornerRadius, 0)),
+    ...(typeof raw.stroke === 'string' && typeof raw.strokeWidth === 'number' && raw.strokeWidth > 0
+      ? { stroke: pickColor(raw.stroke, '#000000'), strokeWidth: raw.strokeWidth } : {}),
     scale: positiveNumber(raw.scale, 1),
     rotation: finiteNumber(raw.rotation, 0),
     flipX: raw.flipX === true,

@@ -25,6 +25,7 @@ export interface HeroSilhouette {
 }
 
 export interface BoxSolveRequest {
+  preferredVariant?:number;
   profile: AlphaProfile;
   variants: BoxVariant[];
   canvas: CanvasSize;
@@ -113,7 +114,8 @@ export function solveBox(request: BoxSolveRequest): BoxSolution | null {
 
   if (candidates.length === 0) return null;
 
-  const winner = candidates.reduce((best, candidate) => {
+  const preferred = candidates.find(c => c.variantIndex === request.preferredVariant && c.visibleRatio >= minVisibleRatio);
+  const winner = preferred ?? candidates.reduce((best, candidate) => {
     const diff = candidate.visibleRatio - best.visibleRatio;
     // 1e-6 tolerance: variants a few pixels apart differ by far less than that in
     // coverage terms, and without it float noise alone would pick the winner.

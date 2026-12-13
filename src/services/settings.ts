@@ -51,6 +51,9 @@ export interface VisionSettings {
 }
 
 export interface ExtensionSettings {
+  /** Batch submission preference; keep the original storage field on upgrade. */
+  directSubmit: boolean;
+  singleDirectSubmit: boolean;
   serverUrl: string;
   username: string;
   /** Self-hosted / business-mirror URL for the brand catalog. Empty = built-in mirrors only. */
@@ -85,6 +88,8 @@ const DEFAULT_VISION_ENDPOINTS: VisionEndpoint[] = [
 ];
 
 const DEFAULT_SETTINGS: ExtensionSettings = {
+  directSubmit: false,
+  singleDirectSubmit: false,
   serverUrl: DEFAULT_SERVER_URL,
   username: '',
   brandCatalogUrl: '',
@@ -138,10 +143,14 @@ export async function loadSettings(): Promise<ExtensionSettings> {
   try {
     const stored = await chrome.storage.local.get(STORAGE_KEYS.settings);
     const value = stored?.[STORAGE_KEYS.settings] as
-      | (Partial<Omit<ExtensionSettings, 'vision'>> & { vision?: unknown })
+      | (Partial<Omit<ExtensionSettings, 'vision'>> & { vision?: unknown; serverUrlVersion?: number })
       | undefined;
+    const serverUrl = readString(value?.serverUrl);
+    const usedOldDefault = !value?.serverUrlVersion && serverUrl.replace(/\/+$/, '') === 'https://39.107.244.239';
     return {
-      serverUrl: value?.serverUrl?.trim() || DEFAULT_SETTINGS.serverUrl,
+      directSubmit: value?.directSubmit === true,
+      singleDirectSubmit: value?.singleDirectSubmit === true,
+      serverUrl: usedOldDefault || !serverUrl ? DEFAULT_SETTINGS.serverUrl : serverUrl,
       username: value?.username?.trim() || '',
       // Not falling back to a default: an empty string is the meaningful value
       // ("use the built-in mirrors"). Kept as written; validity is checked where
@@ -179,6 +188,8 @@ export async function saveSettings(settings: SettingsPatch): Promise<ExtensionSe
         ])
       : current.vision;
   const next: ExtensionSettings = {
+    directSubmit: settings.directSubmit === undefined ? current.directSubmit : settings.directSubmit === true,
+    singleDirectSubmit: settings.singleDirectSubmit === undefined ? current.singleDirectSubmit : settings.singleDirectSubmit === true,
     serverUrl: settings.serverUrl?.trim() || current.serverUrl,
     username: settings.username?.trim() ?? current.username,
     // `''` is a deliberate value here (clear the mirror), so only `undefined`
@@ -188,7 +199,8 @@ export async function saveSettings(settings: SettingsPatch): Promise<ExtensionSe
     // vision block, and a wholesale replace would silently blank the server URL.
     vision: nextVision,
   };
-  await chrome.storage.local.set({ [STORAGE_KEYS.settings]: next });
+  // Mark the saved address so an explicit choice of the former default survives later reads.
+  await chrome.storage.local.set({ [STORAGE_KEYS.settings]: { ...next, serverUrlVersion: 2 } });
   return next;
 }
 
@@ -203,15 +215,23 @@ export async function loadCredentials(): Promise<SessionCredentials | null> {
   }
 }
 
-export async function saveCredentials(credentials: SessionCredentials): Promise<void> {
+export async function saveCredentials(credentials: SessionCredentials, authenticated = false): Promise<void> {
   try {
     await chrome.storage.session.set({ [STORAGE_KEYS.credentials]: credentials });
+    if (authenticated) await chrome.storage.session.remove(STORAGE_KEYS.coverTemplatesSignedOut);
   } catch {
     // Non fatal: auto re-login simply will not be available.
   }
 }
 
 export async function clearCredentials(): Promise<void> {
+  try {
+    // Server logout is best effort. Revoke private definitions in every editor
+    // even when the request failed or this tab never stored a password.
+    await chrome.storage.session.set({[STORAGE_KEYS.coverTemplatesSignedOut]: true});
+  } catch {
+    /* The credential clear must still run if writing the marker failed. */
+  }
   try {
     await chrome.storage.session.remove(STORAGE_KEYS.credentials);
   } catch {

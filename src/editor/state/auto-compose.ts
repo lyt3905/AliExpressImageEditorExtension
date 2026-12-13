@@ -98,11 +98,14 @@ export function autoComposeStep(input: AutoComposeInput): AutoComposeStep {
  * exactly what the run is for.
  */
 export function countForeignLayers(
-  layers: ReadonlyArray<{ id: string }>,
+  layers: ReadonlyArray<{ id: string; kind?: string }>,
   autoAddedIds: ReadonlySet<string>,
+  workflow = false,
 ): number {
   let count = 0;
   for (const layer of layers) {
+    // Workflow composition carries existing brand layers with their original placement.
+    if (workflow && layer.kind === 'brand') continue;
     if (!autoAddedIds.has(layer.id)) count += 1;
   }
   return count;

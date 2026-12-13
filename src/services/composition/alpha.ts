@@ -20,6 +20,8 @@ export interface TrimBox {
 }
 
 export interface AlphaProfile {
+  /** 32² colour samples over the trimmed product, composited on white for duplicate checks. */
+  thumbnailRGB?: Uint8ClampedArray;
   /** Full source size (the cut-out PNG as stored), in pixels. */
   sourceWidth: number;
   sourceHeight: number;

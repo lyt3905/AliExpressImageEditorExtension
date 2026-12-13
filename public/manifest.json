@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "AliExpress 图片编辑器（主图抠图 + 800×800 合成）",
-  "version": "10.25.4",
-  "description": "扫描 AliExpress 商品编辑页主图，本地保存，自动抠图，在 800×800 画布上编辑并导出白底 PNG。",
+  "version": "10.35.6",
+  "description": "为当前商品或本页审核不通过商品生成并更换主图，支持划词搜索、属性确认及 AutoItem。",
   "minimum_chrome_version": "114",
   "permissions": [
     "storage",
     "tabs",
     "downloads",
-    "scripting"
+    "scripting",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://*.aliexpress.com/*",
@@ -38,6 +39,36 @@
       ],
       "run_at": "document_idle",
       "all_frames": false
+    },
+    {
+      "matches": [
+        "https://39.107.244.239/*"
+      ],
+      "js": [
+        "autoitem/flow.js",
+        "autoitem/image-audit.js",
+        "autoitem/page.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "quick-search/content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://csp.aliexpress.com/ait/cn_pop/item_product/product_publish*"
+      ],
+      "js": [
+        "aliexpress-quick-confirm-core.js",
+        "aliexpress-quick-confirm.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "options_page": "options/index.html",
@@ -48,12 +79,30 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "扫描当前 AliExpress 商品主图并打开编辑器",
+    "default_title": "更换当前商品主图或处理本页审核不通过商品",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
       "48": "icons/icon48.png",
       "128": "icons/icon128.png"
     }
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/sites/*.png"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    },
+    {
+      "resources": [
+        "quick-search/confirm-icon.png"
+      ],
+      "matches": [
+        "https://csp.aliexpress.com/*"
+      ]
+    }
+  ]
 }

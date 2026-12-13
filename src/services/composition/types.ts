@@ -184,6 +184,7 @@ export interface ShadowRule {
 }
 
 export interface TemplateRules {
+  deduplicateNearImages?: boolean;
   heroDominance: HeroDominanceRule;
   collision: CollisionRule;
   shadow: ShadowRule;
@@ -261,6 +262,7 @@ export interface CascadeRule {
 }
 
 export interface TemplateCanvas {
+  border?: { color: string; width: number };
   width: number;
   height: number;
   /** `#RRGGBB`. */
@@ -270,6 +272,13 @@ export interface TemplateCanvas {
 }
 
 export interface LayoutTemplate {
+  /** Current public catalog entries use the reference single-line typography. */
+  publicSingleLineText?: boolean;
+  postProcessing?: {randomNoise:boolean; randomNoisePercent?: [number,number]};
+  /** Original slot shape used to validate task-only geometry proposals. */
+  source?: Readonly<Record<string,unknown>>;
+  /** Validated Workbench slot and branch instructions. */
+  studio?: import('./studio-schema').StudioDefinition;
   id: string;
   version: string;
   status: TemplateStatus;

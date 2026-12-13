@@ -45,8 +45,11 @@ import type {
   TemplateStatus,
   TextZone,
 } from './types';
-import { DEFAULT_DOCUMENT_BACKGROUND, DEFAULT_IMAGE_EFFECTS } from '../../shared/constants';
+import { DEFAULT_DOCUMENT_BACKGROUND } from '../../shared/constants';
+import { imageEffectOverrides, parsePostProcessing } from './template-effects';
 import { hasVisibleEffects, normalizeImageEffects } from '../image-effects';
+import { isStudioDefinition, parseStudio } from './studio-schema';
+import { validateEditorKeys } from './editor-template-keys';
 import type { ImageEffects } from '../../shared/types';
 
 /**
@@ -76,7 +79,7 @@ const SLOT_ROLES: readonly SlotRole[] = ['hero', 'box', 'secondary', 'accent', '
 const TEMPLATE_STATUSES: readonly TemplateStatus[] = ['draft', 'active', 'retired'];
 const FALLBACK_KINDS: readonly SlotFallback['kind'][] = [
   'secondary_view',
-  'mirrored_copy',
+
   'plate',
   'drop',
 ];
@@ -249,6 +252,7 @@ function readPoint(raw: unknown, path: string, sink: Sink): Point | null {
 // ---------------------------------------------------------------- canvas
 
 interface CanvasScalars {
+  border?: { color: string; width: number };
   width: number;
   height: number;
   background: string;
@@ -292,7 +296,19 @@ function parseCanvasScalars(raw: unknown, sink: Sink): CanvasScalars | null {
     }
   }
   if (width === null || height === null || background === null || safeMargin === null) return null;
-  return { width, height, background, safeMargin };
+  let border: CanvasScalars['border'];
+  if (canvas.border !== undefined) {
+    const value = readRecord(canvas.border, 'canvas.border', sink);
+    if (value) {
+      if (typeof value.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(value.color))
+        sink.error('canvas.border.color', '需要 #RRGGBB 边框颜色');
+      else if (typeof value.width !== 'number' || !Number.isInteger(value.width) || value.width < 1 ||
+          value.width > Math.min(64, width / 2, height / 2))
+        sink.error('canvas.border.width', '边框宽度超出范围');
+      else border = {color: value.color, width: value.width};
+    }
+  }
+  return { width, height, background, safeMargin, ...(border ? {border} : {}) };
 }
 
 function parseReservedZones(
@@ -534,6 +550,7 @@ function parseSourceSelection(
   if (!record) return undefined;
 
   const strings = (value: unknown, at: string): string[] => {
+    if(value===undefined) return [];
     const list = readArray(value, at, sink);
     if (!list) return [];
     const out: string[] = [];
@@ -547,11 +564,11 @@ function parseSourceSelection(
   const expectedClass = record.expected_class === undefined ? undefined : readString(record.expected_class, `${path}.expected_class`, sink) ?? undefined;
   const productMatch = record.product_match === undefined ? undefined : readString(record.product_match, `${path}.product_match`, sink) ?? undefined;
   return {
-    ...(productMatch ? { productMatch } : {}),
+    ...(productMatch || record.same_product_required===true ? { productMatch:productMatch??'same_product' } : {}),
     ...(expectedClass ? { expectedClass } : {}),
-    viewTypes: strings(record.view_type, `${path}.view_type`),
-    framing: strings(record.framing, `${path}.framing`),
-    prefer: strings(record.prefer, `${path}.prefer`),
+    viewTypes: strings(record.view_type??record.preferred_view_types, `${path}.view_type`),
+    framing: strings(record.framing??record.preferred_framing, `${path}.framing`),
+    prefer: [...strings(record.prefer, `${path}.prefer`),...strings(record.selection_priority, `${path}.selection_priority`)],
     exclude: strings(record.exclude, `${path}.exclude`),
   };
 }
@@ -587,7 +604,7 @@ function parseMaterialFit(raw: unknown, path: string, sink: Sink): MaterialFit |
   return value as MaterialFit;
 }
 
-const EFFECT_KEYS = new Set(Object.keys(DEFAULT_IMAGE_EFFECTS));
+
 
 /**
  * 槽位自带的图片效果。
@@ -599,18 +616,8 @@ const EFFECT_KEYS = new Set(Object.keys(DEFAULT_IMAGE_EFFECTS));
  */
 function parseSlotEffects(raw: unknown, path: string, sink: Sink): ImageEffects | undefined {
   if (raw === undefined) return undefined;
-  const record = readRecord(raw, path, sink);
-  if (!record) return undefined;
-  const camel: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(record)) {
-    const name = key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
-    if (!EFFECT_KEYS.has(name)) {
-      sink.error(`${path}.${key}`, `未知的图片效果字段 ${key}（拼错会被静默忽略，所以这里直接报错）`);
-      continue;
-    }
-    camel[name] = value;
-  }
-  const effects = normalizeImageEffects(camel);
+  const overrides = imageEffectOverrides(raw,path,(p,m)=>sink.error(p,m));
+  const effects = normalizeImageEffects(overrides);
   return hasVisibleEffects(effects) ? effects : undefined;
 }
 
@@ -768,11 +775,7 @@ function parseRules(raw: unknown, sink: Sink): TemplateRules | null {
     const offset = readPoint(shadowRaw.offset, 'rules.shadow.offset', sink);
     if (opacity !== null && blur !== null && offset) {
       shadow = { enabled, opacity, blur, offset };
-      if (enabled) {
-        // Kept as a warning, not an error: the geometry is unaffected, only the
-        // look. `emit-layers` currently has no shadow support on image layers.
-        sink.warn('rules.shadow.enabled', '模板启用了阴影，但图片图层目前不渲染阴影，本次会被忽略');
-      }
+
     }
   }
 
@@ -807,6 +810,8 @@ function parseRules(raw: unknown, sink: Sink): TemplateRules | null {
     sink.warn('rules.text', '未声明，按「文字不压主体、白底用黑字」处理');
     text = { keepClearOfHero: true, preferBlackOnWhite: true };
   } else if (textRaw) {
+    if (textRaw.overlay_font_style !== undefined && textRaw.overlay_font_style !== 'black_bold_serif')
+      sink.error('rules.text.overlay_font_style', '不支持的叠字样式');
     text = {
       keepClearOfHero: readBoolean(textRaw.keep_clear_of_hero, 'rules.text.keep_clear_of_hero', sink, true),
       preferBlackOnWhite: readBoolean(textRaw.prefer_black_on_white, 'rules.text.prefer_black_on_white', sink, true),
@@ -821,6 +826,7 @@ function parseRules(raw: unknown, sink: Sink): TemplateRules | null {
   const cascade = parseCascade(rules.cascade, sink);
   return {
     heroDominance,
+    deduplicateNearImages: isRecord(rules.source_selection) && rules.source_selection.deduplicate_near_identical_images===true,
     collision,
     shadow,
     packageReadability,
@@ -1016,7 +1022,7 @@ function crossCheck(template: LayoutTemplate, sink: Sink): void {
 
 // ---------------------------------------------------------------- entry point
 
-const KNOWN_ROOT_KEYS = new Set(['id', 'version', 'status', 'canvas', 'text_zones', 'slots', 'rules']);
+const KNOWN_ROOT_KEYS = new Set(['id', 'version', 'status', 'canvas', 'text_zones', 'slots', 'rules', 'post_processing']);
 
 export function parseLayoutTemplate(raw: unknown): TemplateParseResult {
   const sink = new Sink();
@@ -1025,6 +1031,9 @@ export function parseLayoutTemplate(raw: unknown): TemplateParseResult {
     sink.error('', `模板根节点必须是对象，实际是${describe(raw)}`);
     return { template: null, issues: sink.issues, warnings: sink.warnings };
   }
+
+  if (isStudioDefinition(raw)) return parseStudio(raw);
+  validateEditorKeys(raw,(p,m)=>sink.error(p,String(raw.id??'模板')+' '+m));
 
   for (const key of Object.keys(raw)) {
     if (!KNOWN_ROOT_KEYS.has(key)) {
@@ -1059,6 +1068,8 @@ export function parseLayoutTemplate(raw: unknown): TemplateParseResult {
   }
 
   const template: LayoutTemplate = {
+    source:raw,
+    postProcessing:parsePostProcessing(raw.post_processing,(p,m)=>sink.error(p,m)),
     id,
     version,
     status,
@@ -1066,6 +1077,7 @@ export function parseLayoutTemplate(raw: unknown): TemplateParseResult {
       width: canvas.width,
       height: canvas.height,
       background: canvas.background,
+      ...(canvas.border ? {border:canvas.border} : {}),
       safeMargin: canvas.safeMargin,
       reservedZones,
     },

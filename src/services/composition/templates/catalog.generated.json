@@ -1,0 +1,5438 @@
+{
+  "formatVersion": 1,
+  "entries": [
+    {
+      "name": "杏白 · 配件图鉴",
+      "definition": {
+        "id": "almond_field_guide",
+        "version": "1.0",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#F5EBDC",
+          "safe_margin": 22,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                680,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model",
+            "role": "model_code",
+            "box": [
+              42,
+              73,
+              382,
+              188
+            ],
+            "font_style": "black_bold_serif",
+            "align": "center",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 20,
+            "variants": [
+              {
+                "center": [
+                  550,
+                  353
+                ],
+                "max_size": [
+                  442,
+                  610
+                ]
+              },
+              {
+                "center": [
+                  548,
+                  364
+                ],
+                "max_size": [
+                  424,
+                  588
+                ]
+              },
+              {
+                "center": [
+                  546,
+                  331
+                ],
+                "max_size": [
+                  425,
+                  592
+                ]
+              },
+              {
+                "center": [
+                  552,
+                  372
+                ],
+                "max_size": [
+                  432,
+                  570
+                ]
+              }
+            ],
+            "source_selection": {
+              "preferred_view_types": [
+                "front",
+                "standing",
+                "front_three_quarter"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ]
+            }
+          },
+          {
+            "id": "details",
+            "role": "support",
+            "required": false,
+            "max_items": 2,
+            "z_index": 10,
+            "placement": "matrix",
+            "matrix": {
+              "area": [
+                40,
+                190,
+                314,
+                630
+              ],
+              "columns": 1,
+              "rows": 2,
+              "cell_padding": 12,
+              "max_item_size": [
+                244,
+                376
+              ]
+            },
+            "panel": {
+              "adaptive_rows": true,
+              "border_color": "#DDC6A2",
+              "background": "#FFFDFA",
+              "border_width": 2,
+              "radius": 24,
+              "gap": 16
+            },
+            "source_selection": {
+              "preferred_view_types": [
+                "detail",
+                "side",
+                "rear"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ]
+            }
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "prefer_pose_diversity": true,
+            "deduplicate_near_identical_images": true,
+            "never_duplicate_same_source_to_fill_slot": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 48,
+            "blur": 10,
+            "offset": [
+              2,
+              7
+            ]
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true
+          },
+          "matrix": {
+            "preserve_grid_readability": true,
+            "prefer_small_parts_over_duplicate_poses": true
+          }
+        },
+        "asset_fallbacks": {
+          "required_slots": [
+            "hero"
+          ],
+          "tracked_slots": [
+            "details"
+          ],
+          "branches": [
+            {
+              "id": "solo",
+              "missing_slots": [
+                "details"
+              ],
+              "omit_slots": [
+                "details"
+              ],
+              "slots": [
+                {
+                  "id": "hero",
+                  "variants": [
+                    {
+                      "center": [
+                        400,
+                        425
+                      ],
+                      "max_size": [
+                        700,
+                        496
+                      ]
+                    },
+                    {
+                      "center": [
+                        386,
+                        418
+                      ],
+                      "max_size": [
+                        676,
+                        484
+                      ]
+                    },
+                    {
+                      "center": [
+                        413,
+                        419
+                      ],
+                      "max_size": [
+                        680,
+                        490
+                      ]
+                    },
+                    {
+                      "center": [
+                        400,
+                        412
+                      ],
+                      "max_size": [
+                        735,
+                        470
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sha256": "6613298c57379429a3f2f39c738b9270e55b96e13e148ac195bf52a03c7f74ea"
+    },
+    {
+      "name": "包装与商品实物",
+      "definition": {
+        "id": "box_plus_product_trust",
+        "version": "1.3",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model_code_top",
+            "role": "model_code",
+            "box": [
+              45,
+              35,
+              385,
+              150
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "box",
+            "role": "box",
+            "required": true,
+            "max_items": 1,
+            "z_index": 7,
+            "variants": [
+              {
+                "center": [
+                  570,
+                  280
+                ],
+                "max_size": [
+                  410,
+                  405
+                ]
+              },
+              {
+                "center": [
+                  555,
+                  290
+                ],
+                "max_size": [
+                  425,
+                  395
+                ]
+              },
+              {
+                "center": [
+                  585,
+                  275
+                ],
+                "max_size": [
+                  395,
+                  420
+                ]
+              },
+              {
+                "center": [
+                  565,
+                  285
+                ],
+                "max_size": [
+                  405,
+                  400
+                ]
+              }
+            ]
+          },
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  330,
+                  470
+                ],
+                "max_size": [
+                  500,
+                  460
+                ]
+              },
+              {
+                "center": [
+                  315,
+                  475
+                ],
+                "max_size": [
+                  485,
+                  470
+                ]
+              },
+              {
+                "center": [
+                  340,
+                  465
+                ],
+                "max_size": [
+                  510,
+                  450
+                ]
+              },
+              {
+                "center": [
+                  325,
+                  475
+                ],
+                "max_size": [
+                  495,
+                  465
+                ]
+              }
+            ]
+          },
+          {
+            "id": "support_top_left",
+            "role": "support",
+            "required": false,
+            "max_items": 1,
+            "z_index": 6,
+            "variants": [
+              {
+                "center": [
+                  145,
+                  225
+                ],
+                "max_size": [
+                  175,
+                  160
+                ]
+              },
+              {
+                "center": [
+                  140,
+                  240
+                ],
+                "max_size": [
+                  170,
+                  155
+                ]
+              },
+              {
+                "center": [
+                  150,
+                  215
+                ],
+                "max_size": [
+                  180,
+                  165
+                ]
+              },
+              {
+                "center": [
+                  135,
+                  250
+                ],
+                "max_size": [
+                  165,
+                  150
+                ]
+              }
+            ]
+          },
+          {
+            "id": "support_bottom_right",
+            "role": "support",
+            "required": false,
+            "max_items": 1,
+            "z_index": 6,
+            "variants": [
+              {
+                "center": [
+                  660,
+                  610
+                ],
+                "max_size": [
+                  175,
+                  155
+                ]
+              },
+              {
+                "center": [
+                  650,
+                  605
+                ],
+                "max_size": [
+                  170,
+                  150
+                ]
+              },
+              {
+                "center": [
+                  670,
+                  600
+                ],
+                "max_size": [
+                  180,
+                  160
+                ]
+              },
+              {
+                "center": [
+                  660,
+                  615
+                ],
+                "max_size": [
+                  165,
+                  150
+                ]
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "hero_dominance": {
+            "min_canvas_occupancy": 0.28,
+            "target_canvas_occupancy": [
+              0.32,
+              0.42
+            ]
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 6
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 58,
+            "blur": 6,
+            "offset": [
+              6,
+              10
+            ]
+          },
+          "package_readability": {
+            "required": true
+          },
+          "text": {
+            "keep_clear_of_hero": false,
+            "prefer_black_on_white": true
+          }
+        }
+      },
+      "sha256": "dc33de461a2daf5b6157f57675c3c89c2cc74ae74d44d1309c3b13be71d36048"
+    },
+    {
+      "name": "单主体白底",
+      "definition": {
+        "id": "clean_single_hero",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  400,
+                  425
+                ],
+                "max_size": [
+                  690,
+                  685
+                ]
+              },
+              {
+                "center": [
+                  390,
+                  430
+                ],
+                "max_size": [
+                  670,
+                  700
+                ]
+              },
+              {
+                "center": [
+                  410,
+                  420
+                ],
+                "max_size": [
+                  705,
+                  665
+                ]
+              },
+              {
+                "center": [
+                  400,
+                  435
+                ],
+                "max_size": [
+                  650,
+                  690
+                ]
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "hero_dominance": {
+            "min_canvas_occupancy": 0.48,
+            "target_canvas_occupancy": [
+              0.58,
+              0.76
+            ]
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 8
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 62,
+            "blur": 7,
+            "offset": [
+              8,
+              12
+            ]
+          },
+          "text": {
+            "overlay_font_style": "black_bold_serif"
+          }
+        }
+      },
+      "sha256": "1767e41886dc97b64d1fc661e6c5343722e58ec01ed546f27b068e28ae696465"
+    },
+    {
+      "name": "淡灰发光海报",
+      "definition": {
+        "id": "dramatic_glow_character_poster",
+        "version": "1.3",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#F5F5F7",
+          "safe_margin": 0,
+          "reserved_zones": []
+        },
+        "text_zones": [
+          {
+            "id": "model_top_left",
+            "role": "model_code",
+            "box": [
+              40,
+              35,
+              380,
+              150
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "backdrop",
+            "role": "support",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "purpose": "decorative_background",
+            "fit": "cover",
+            "allow_source_reuse": true,
+            "source_selection": {
+              "product_match": "same_product",
+              "view_type": [
+                "three_quarter",
+                "rear",
+                "dynamic",
+                "front"
+              ],
+              "framing": [
+                "full",
+                "three_quarter"
+              ],
+              "prefer": [
+                "适合放大做背景的整体图",
+                "暗部细节丰富的图片",
+                "与主体不同角度的一张图"
+              ],
+              "exclude": [
+                "纯白背景的产品图",
+                "带店铺边框或水印的图片",
+                "包装盒正面图"
+              ]
+            },
+            "closeup": {
+              "viewport": [
+                0,
+                0,
+                800,
+                800
+              ],
+              "zoom": 1.0,
+              "anchor": "top_center",
+              "fit": "width",
+              "center_x": 400,
+              "clip_to_viewport": false
+            },
+            "effects": {
+              "opacity": 0.18,
+              "brightness": 0,
+              "grayscale": true
+            }
+          },
+          {
+            "id": "detail_inset",
+            "role": "support",
+            "required": false,
+            "max_items": 1,
+            "z_index": 20,
+            "fit": "contain",
+            "source_selection": {
+              "product_match": "same_product",
+              "view_type": [
+                "detail",
+                "front_three_quarter",
+                "rear",
+                "dynamic"
+              ],
+              "framing": [
+                "closeup",
+                "full",
+                "three_quarter"
+              ],
+              "prefer": [
+                "配件或局部特写",
+                "另一角度的一整张图",
+                "细节最清晰的一张"
+              ],
+              "exclude": [
+                "与主体同一张源图",
+                "包装盒正面图",
+                "只有背景没有商品的图片"
+              ]
+            },
+            "closeup": {
+              "viewport": [
+                24,
+                460,
+                310,
+                700
+              ],
+              "zoom": 1.0,
+              "anchor": "top_center",
+              "fit": "width",
+              "center_x": 167,
+              "clip_to_viewport": false
+            }
+          },
+          {
+            "id": "hero_front",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 30,
+            "closeup": {
+              "viewport": [
+                60,
+                150,
+                800,
+                770
+              ],
+              "zoom": 1.12,
+              "anchor": "top_center",
+              "fit": "height",
+              "center_x": 510,
+              "clip_to_viewport": false
+            },
+            "effects": {
+              "outline_color": "#FF2638",
+              "outline_width": 4,
+              "outline_glow": 14,
+              "outline_opacity": 0.75
+            }
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": false,
+            "allow_same_product_multiple_views": true,
+            "deduplicate_near_identical_images": true,
+            "prefer_pose_diversity": true
+          },
+          "background_removal": {
+            "enabled": true,
+            "method": "product_instance_segmentation",
+            "preserve_original_product_pixels": true,
+            "do_not_regenerate_product": true,
+            "remove": [
+              "scene_background",
+              "floor",
+              "clouds",
+              "speech_bubble",
+              "speech_bubble_text",
+              "display_base",
+              "display_stand",
+              "legal_disclaimer",
+              "source_image_watermarks"
+            ],
+            "preserve": [
+              "toy_figure",
+              "physically_attached_accessories",
+              "product_effect_parts"
+            ],
+            "preserve_translucent_accessories": true,
+            "use_tight_alpha_bounds": true
+          },
+          "hero_dominance": {
+            "min_canvas_occupancy": 0.3,
+            "target_canvas_occupancy": [
+              0.34,
+              0.46
+            ],
+            "measure": "visible_alpha_pixels_after_canvas_clip"
+          },
+          "collage": {
+            "allow_alpha_overlap": true,
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0,
+            "allow_canvas_overflow": true,
+            "clip_to_canvas": true,
+            "render_order": [
+              "backdrop",
+              "detail_inset",
+              "hero_front"
+            ],
+            "min_pictures": 1,
+            "canvas_fill": {
+              "min_union": 0.34,
+              "max_union": 0.72,
+              "min_hierarchy": 1.15
+            }
+          },
+          "cascade": {
+            "protect_head": 0,
+            "center_largest": false,
+            "balance_margins": false,
+            "max_shift": 0
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "preserve_original_colors": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true,
+            "allow_partial_canvas_crop": true
+          },
+          "text": {
+            "keep_clear_of_hero": true,
+            "prefer_black_on_white": true
+          },
+          "shadow": {
+            "enabled": false,
+            "opacity": 40,
+            "blur": 5,
+            "offset": [
+              4,
+              6
+            ]
+          }
+        }
+      },
+      "sha256": "e228d6522be49d0e1d55d03387c8d895428ee15751fd280be62cc3d6a1e5f54c"
+    },
+    {
+      "name": "机器人与载具双形态",
+      "definition": {
+        "id": "dual_mode_robot_vehicle_package",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model_top_left",
+            "role": "model_code",
+            "box": [
+              40,
+              65,
+              380,
+              180
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero_robot",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  455,
+                  505
+                ],
+                "max_size": [
+                  475,
+                  520
+                ]
+              },
+              {
+                "center": [
+                  520,
+                  480
+                ],
+                "max_size": [
+                  455,
+                  535
+                ]
+              },
+              {
+                "center": [
+                  395,
+                  505
+                ],
+                "max_size": [
+                  500,
+                  520
+                ]
+              },
+              {
+                "center": [
+                  480,
+                  500
+                ],
+                "max_size": [
+                  480,
+                  525
+                ]
+              }
+            ]
+          },
+          {
+            "id": "support_vehicle",
+            "role": "support",
+            "required": true,
+            "max_items": 2,
+            "z_index": 8,
+            "placement": "large_secondary_mode",
+            "variants": [
+              {
+                "max_size": [
+                  455,
+                  260
+                ],
+                "preferred_centers": [
+                  [
+                    250,
+                    385
+                  ],
+                  [
+                    505,
+                    220
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  420,
+                  250
+                ],
+                "preferred_centers": [
+                  [
+                    295,
+                    250
+                  ],
+                  [
+                    250,
+                    565
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  440,
+                  255
+                ],
+                "preferred_centers": [
+                  [
+                    515,
+                    220
+                  ],
+                  [
+                    250,
+                    380
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  430,
+                  250
+                ],
+                "preferred_centers": [
+                  [
+                    285,
+                    390
+                  ],
+                  [
+                    555,
+                    235
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "id": "package",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 7,
+            "variants": [
+              {
+                "center": [
+                  230,
+                  185
+                ],
+                "max_size": [
+                  330,
+                  290
+                ]
+              },
+              {
+                "center": [
+                  590,
+                  180
+                ],
+                "max_size": [
+                  330,
+                  285
+                ]
+              },
+              {
+                "center": [
+                  210,
+                  200
+                ],
+                "max_size": [
+                  320,
+                  300
+                ]
+              },
+              {
+                "center": [
+                  600,
+                  190
+                ],
+                "max_size": [
+                  320,
+                  290
+                ]
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "mode_balance": {
+            "hero_role": "robot",
+            "support_role": "vehicle",
+            "support_can_be_large": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 8
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 62,
+            "blur": 7,
+            "offset": [
+              8,
+              12
+            ]
+          },
+          "text": {
+            "keep_clear_of_hero": true,
+            "prefer_black_on_white": true
+          }
+        }
+      },
+      "sha256": "f5cb93386f4070bb2c1be44986cfdada048d835c9b1f66fced597c49a295689d"
+    },
+    {
+      "name": "双盒双形态",
+      "definition": {
+        "id": "dual_package_dual_mode",
+        "version": "1.4",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                760,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "slots": [
+          {
+            "id": "package_left",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 5,
+            "variants": [
+              {
+                "center": [
+                  210,
+                  260
+                ],
+                "max_size": [
+                  360,
+                  460
+                ]
+              },
+              {
+                "center": [
+                  208,
+                  260
+                ],
+                "max_size": [
+                  356,
+                  460
+                ]
+              },
+              {
+                "center": [
+                  212,
+                  265
+                ],
+                "max_size": [
+                  360,
+                  450
+                ]
+              },
+              {
+                "center": [
+                  210,
+                  255
+                ],
+                "max_size": [
+                  356,
+                  450
+                ]
+              }
+            ],
+            "stretch": {
+              "x": 1.08,
+              "y": 1.0
+            }
+          },
+          {
+            "id": "package_right",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 5,
+            "variants": [
+              {
+                "center": [
+                  590,
+                  260
+                ],
+                "max_size": [
+                  360,
+                  460
+                ]
+              },
+              {
+                "center": [
+                  592,
+                  260
+                ],
+                "max_size": [
+                  356,
+                  460
+                ]
+              },
+              {
+                "center": [
+                  588,
+                  265
+                ],
+                "max_size": [
+                  360,
+                  450
+                ]
+              },
+              {
+                "center": [
+                  590,
+                  255
+                ],
+                "max_size": [
+                  356,
+                  450
+                ]
+              }
+            ],
+            "reuse_asset_from_slot": "package_left",
+            "stretch": {
+              "x": 1.08,
+              "y": 1.0
+            }
+          },
+          {
+            "id": "hero_robot",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  215,
+                  470
+                ],
+                "max_size": [
+                  390,
+                  440
+                ]
+              },
+              {
+                "center": [
+                  210,
+                  470
+                ],
+                "max_size": [
+                  380,
+                  440
+                ]
+              },
+              {
+                "center": [
+                  220,
+                  470
+                ],
+                "max_size": [
+                  390,
+                  430
+                ]
+              },
+              {
+                "center": [
+                  215,
+                  475
+                ],
+                "max_size": [
+                  380,
+                  430
+                ]
+              }
+            ],
+            "stretch": {
+              "x": 1.04,
+              "y": 1.0
+            }
+          },
+          {
+            "id": "support_vehicle",
+            "role": "support",
+            "required": true,
+            "max_items": 1,
+            "z_index": 11,
+            "variants": [
+              {
+                "center": [
+                  595,
+                  505
+                ],
+                "max_size": [
+                  350,
+                  370
+                ]
+              },
+              {
+                "center": [
+                  595,
+                  500
+                ],
+                "max_size": [
+                  350,
+                  360
+                ]
+              },
+              {
+                "center": [
+                  590,
+                  510
+                ],
+                "max_size": [
+                  340,
+                  360
+                ]
+              },
+              {
+                "center": [
+                  600,
+                  505
+                ],
+                "max_size": [
+                  340,
+                  370
+                ]
+              }
+            ],
+            "placement": "large_secondary_mode",
+            "stretch": {
+              "x": 1.06,
+              "y": 1.0
+            }
+          }
+        ],
+        "text_zones": [
+          {
+            "id": "model_bottom",
+            "role": "model_code",
+            "box": [
+              32,
+              645,
+              372,
+              760
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "rules": {
+          "mode_balance": {
+            "hero_role": "robot",
+            "support_role": "vehicle",
+            "support_can_be_large": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0,
+            "support_must_avoid_hero": true
+          },
+          "layering": {
+            "render_order": [
+              "package_left",
+              "package_right",
+              "hero_robot",
+              "support_vehicle"
+            ],
+            "allow_alpha_overlap": true,
+            "preserve_original_aspect_ratio": true
+          },
+          "shadow": {
+            "enabled": false,
+            "opacity": 25,
+            "blur": 4,
+            "offset": [
+              2,
+              3
+            ]
+          },
+          "text": {
+            "keep_clear_of_hero": true,
+            "prefer_black_on_white": true
+          }
+        },
+        "asset_fallbacks": {
+          "required_slots": [
+            "hero_robot"
+          ],
+          "tracked_slots": [
+            "package_left",
+            "support_vehicle"
+          ],
+          "branches": [
+            {
+              "id": "no_package",
+              "missing_slots": [
+                "package_left"
+              ],
+              "omit_slots": [
+                "package_left",
+                "package_right"
+              ],
+              "slots": [
+                {
+                  "id": "hero_robot",
+                  "variants": [
+                    {
+                      "center": [
+                        215,
+                        390
+                      ],
+                      "max_size": [
+                        390,
+                        580
+                      ]
+                    },
+                    {
+                      "center": [
+                        209,
+                        386
+                      ],
+                      "max_size": [
+                        390,
+                        580
+                      ]
+                    },
+                    {
+                      "center": [
+                        221,
+                        394
+                      ],
+                      "max_size": [
+                        390,
+                        580
+                      ]
+                    },
+                    {
+                      "center": [
+                        227,
+                        398
+                      ],
+                      "max_size": [
+                        390,
+                        580
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "support_vehicle",
+                  "variants": [
+                    {
+                      "center": [
+                        595,
+                        430
+                      ],
+                      "max_size": [
+                        350,
+                        460
+                      ]
+                    },
+                    {
+                      "center": [
+                        589,
+                        426
+                      ],
+                      "max_size": [
+                        350,
+                        460
+                      ]
+                    },
+                    {
+                      "center": [
+                        601,
+                        434
+                      ],
+                      "max_size": [
+                        350,
+                        460
+                      ]
+                    },
+                    {
+                      "center": [
+                        607,
+                        438
+                      ],
+                      "max_size": [
+                        350,
+                        460
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "no_alternate_mode",
+              "missing_slots": [
+                "support_vehicle"
+              ],
+              "omit_slots": [
+                "support_vehicle"
+              ],
+              "slots": [
+                {
+                  "id": "hero_robot",
+                  "variants": [
+                    {
+                      "center": [
+                        400,
+                        455
+                      ],
+                      "max_size": [
+                        530,
+                        530
+                      ]
+                    },
+                    {
+                      "center": [
+                        394,
+                        451
+                      ],
+                      "max_size": [
+                        530,
+                        530
+                      ]
+                    },
+                    {
+                      "center": [
+                        406,
+                        459
+                      ],
+                      "max_size": [
+                        530,
+                        530
+                      ]
+                    },
+                    {
+                      "center": [
+                        412,
+                        463
+                      ],
+                      "max_size": [
+                        530,
+                        530
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "hero_only",
+              "missing_slots": [
+                "package_left",
+                "support_vehicle"
+              ],
+              "omit_slots": [
+                "package_left",
+                "package_right",
+                "support_vehicle"
+              ],
+              "slots": [
+                {
+                  "id": "hero_robot",
+                  "variants": [
+                    {
+                      "center": [
+                        400,
+                        370
+                      ],
+                      "max_size": [
+                        680,
+                        680
+                      ]
+                    },
+                    {
+                      "center": [
+                        394,
+                        366
+                      ],
+                      "max_size": [
+                        680,
+                        680
+                      ]
+                    },
+                    {
+                      "center": [
+                        406,
+                        374
+                      ],
+                      "max_size": [
+                        680,
+                        680
+                      ]
+                    },
+                    {
+                      "center": [
+                        412,
+                        378
+                      ],
+                      "max_size": [
+                        680,
+                        680
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sha256": "950c9fa4787fd214129855939cb58f05e61ea205c001abe01bfa174f71dfe649"
+    },
+    {
+      "name": "全幅场景主体",
+      "definition": {
+        "id": "full_bleed_scenic_hero",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 1200,
+          "height": 1200,
+          "background": "full_bleed_scene",
+          "safe_margin": 0,
+          "reserved_zones": []
+        },
+        "slots": [
+          {
+            "id": "hero_center",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  600,
+                  620
+                ],
+                "max_size": [
+                  620,
+                  980
+                ]
+              },
+              {
+                "center": [
+                  600,
+                  600
+                ],
+                "max_size": [
+                  660,
+                  1000
+                ]
+              },
+              {
+                "center": [
+                  585,
+                  625
+                ],
+                "max_size": [
+                  620,
+                  960
+                ]
+              },
+              {
+                "center": [
+                  615,
+                  610
+                ],
+                "max_size": [
+                  640,
+                  980
+                ]
+              }
+            ]
+          }
+        ],
+        "background": {
+          "type": "scene",
+          "treatment": "slightly_defocused_environment",
+          "lighting": "dramatic_but_product_readable"
+        },
+        "rules": {
+          "marketplace": {
+            "white_background": false,
+            "store_overlay_default": false
+          },
+          "hero_dominance": {
+            "target_canvas_occupancy": [
+              0.5,
+              0.72
+            ]
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 70,
+            "blur": 12,
+            "offset": [
+              0,
+              18
+            ]
+          },
+          "text": {
+            "overlay_font_style": "black_bold_serif"
+          }
+        }
+      },
+      "sha256": "b398119f6fb845fc0daf9f82f25d2841f4103cbeaf705d3675845852ecde14f9"
+    },
+    {
+      "name": "冰蓝 · 对角双景",
+      "definition": {
+        "id": "glacier_diagonal_pair",
+        "version": "1.0",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#DBEDFC",
+          "safe_margin": 22,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                680,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model",
+            "role": "model_code",
+            "box": [
+              405,
+              550,
+              745,
+              665
+            ],
+            "font_style": "black_bold_serif",
+            "align": "right",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  494,
+                  285
+                ],
+                "max_size": [
+                  550,
+                  500
+                ]
+              },
+              {
+                "center": [
+                  472,
+                  278
+                ],
+                "max_size": [
+                  592,
+                  485
+                ]
+              },
+              {
+                "center": [
+                  508,
+                  296
+                ],
+                "max_size": [
+                  512,
+                  478
+                ]
+              },
+              {
+                "center": [
+                  488,
+                  263
+                ],
+                "max_size": [
+                  560,
+                  458
+                ]
+              }
+            ],
+            "source_selection": {
+              "preferred_view_types": [
+                "action",
+                "dynamic",
+                "front_three_quarter",
+                "front"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ]
+            },
+            "effects": {
+              "outline_color": "#FFFFFF",
+              "outline_width": 6,
+              "outline_opacity": 1
+            }
+          },
+          {
+            "id": "alternate",
+            "role": "support",
+            "required": false,
+            "max_items": 1,
+            "z_index": 20,
+            "variants": [
+              {
+                "center": [
+                  207,
+                  513
+                ],
+                "max_size": [
+                  346,
+                  296
+                ]
+              },
+              {
+                "center": [
+                  202,
+                  522
+                ],
+                "max_size": [
+                  350,
+                  274
+                ]
+              },
+              {
+                "center": [
+                  216,
+                  486
+                ],
+                "max_size": [
+                  366,
+                  342
+                ]
+              },
+              {
+                "center": [
+                  222,
+                  509
+                ],
+                "max_size": [
+                  356,
+                  296
+                ]
+              }
+            ],
+            "source_selection": {
+              "preferred_view_types": [
+                "side",
+                "rear_three_quarter",
+                "rear",
+                "back"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ]
+            },
+            "effects": {
+              "outline_color": "#FFFFFF",
+              "outline_width": 5,
+              "outline_opacity": 1
+            }
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "prefer_pose_diversity": true,
+            "deduplicate_near_identical_images": true,
+            "never_duplicate_same_source_to_fill_slot": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 48,
+            "blur": 10,
+            "offset": [
+              2,
+              7
+            ]
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true
+          },
+          "set_display": {
+            "support_can_show_alternate_colors_or_poses": true
+          }
+        },
+        "asset_fallbacks": {
+          "required_slots": [
+            "hero"
+          ],
+          "tracked_slots": [
+            "alternate"
+          ],
+          "branches": [
+            {
+              "id": "solo",
+              "missing_slots": [
+                "alternate"
+              ],
+              "omit_slots": [
+                "alternate"
+              ],
+              "slots": [
+                {
+                  "id": "hero",
+                  "variants": [
+                    {
+                      "center": [
+                        400,
+                        280
+                      ],
+                      "max_size": [
+                        715,
+                        512
+                      ]
+                    },
+                    {
+                      "center": [
+                        379,
+                        270
+                      ],
+                      "max_size": [
+                        680,
+                        480
+                      ]
+                    },
+                    {
+                      "center": [
+                        422,
+                        290
+                      ],
+                      "max_size": [
+                        697,
+                        495
+                      ]
+                    },
+                    {
+                      "center": [
+                        394,
+                        275
+                      ],
+                      "max_size": [
+                        738,
+                        488
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sha256": "65f95f5cc98a8cc234d2c2f51176403ffdf243702a07f9c55ace17eb54d68dca"
+    },
+    {
+      "name": "主体与环形配件",
+      "definition": {
+        "id": "hero_center_accessory_ring",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "slots": [
+          {
+            "id": "box",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 8,
+            "variants": [
+              {
+                "center": [
+                  585,
+                  188
+                ],
+                "max_size": [
+                  405,
+                  345
+                ]
+              },
+              {
+                "center": [
+                  575,
+                  193
+                ],
+                "max_size": [
+                  420,
+                  350
+                ]
+              },
+              {
+                "center": [
+                  590,
+                  183
+                ],
+                "max_size": [
+                  390,
+                  355
+                ]
+              },
+              {
+                "center": [
+                  585,
+                  188
+                ],
+                "max_size": [
+                  410,
+                  345
+                ]
+              }
+            ]
+          },
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  380,
+                  430
+                ],
+                "max_size": [
+                  610,
+                  620
+                ]
+              },
+              {
+                "center": [
+                  390,
+                  420
+                ],
+                "max_size": [
+                  650,
+                  675
+                ]
+              },
+              {
+                "center": [
+                  365,
+                  425
+                ],
+                "max_size": [
+                  620,
+                  650
+                ]
+              },
+              {
+                "center": [
+                  400,
+                  430
+                ],
+                "max_size": [
+                  600,
+                  630
+                ]
+              }
+            ]
+          },
+          {
+            "id": "support_ring",
+            "role": "support",
+            "required": false,
+            "max_items": 6,
+            "z_index": 6,
+            "placement": "ring_candidates",
+            "variants": [
+              {
+                "max_size": [
+                  220,
+                  200
+                ],
+                "preferred_centers": [
+                  [
+                    130,
+                    230
+                  ],
+                  [
+                    675,
+                    605
+                  ],
+                  [
+                    125,
+                    610
+                  ],
+                  [
+                    690,
+                    500
+                  ],
+                  [
+                    215,
+                    345
+                  ],
+                  [
+                    585,
+                    345
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  210,
+                  190
+                ],
+                "preferred_centers": [
+                  [
+                    150,
+                    625
+                  ],
+                  [
+                    335,
+                    655
+                  ],
+                  [
+                    685,
+                    600
+                  ],
+                  [
+                    130,
+                    300
+                  ],
+                  [
+                    680,
+                    315
+                  ],
+                  [
+                    390,
+                    610
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  230,
+                  210
+                ],
+                "preferred_centers": [
+                  [
+                    125,
+                    175
+                  ],
+                  [
+                    125,
+                    455
+                  ],
+                  [
+                    680,
+                    455
+                  ],
+                  [
+                    520,
+                    285
+                  ],
+                  [
+                    270,
+                    520
+                  ],
+                  [
+                    510,
+                    645
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  215,
+                  195
+                ],
+                "preferred_centers": [
+                  [
+                    125,
+                    300
+                  ],
+                  [
+                    680,
+                    315
+                  ],
+                  [
+                    130,
+                    610
+                  ],
+                  [
+                    680,
+                    585
+                  ],
+                  [
+                    290,
+                    285
+                  ],
+                  [
+                    520,
+                    520
+                  ]
+                ]
+              }
+            ],
+            "fallback_centers": {
+              "middle_first": [
+                [
+                  290,
+                  285
+                ],
+                [
+                  500,
+                  285
+                ],
+                [
+                  270,
+                  390
+                ],
+                [
+                  520,
+                  390
+                ],
+                [
+                  270,
+                  520
+                ],
+                [
+                  520,
+                  520
+                ],
+                [
+                  390,
+                  610
+                ],
+                [
+                  215,
+                  345
+                ],
+                [
+                  585,
+                  345
+                ],
+                [
+                  215,
+                  500
+                ],
+                [
+                  585,
+                  500
+                ]
+              ],
+              "edge_last": [
+                [
+                  125,
+                  175
+                ],
+                [
+                  125,
+                  300
+                ],
+                [
+                  125,
+                  455
+                ],
+                [
+                  130,
+                  610
+                ],
+                [
+                  300,
+                  645
+                ],
+                [
+                  510,
+                  645
+                ],
+                [
+                  680,
+                  585
+                ],
+                [
+                  680,
+                  455
+                ],
+                [
+                  680,
+                  315
+                ],
+                [
+                  510,
+                  315
+                ],
+                [
+                  300,
+                  220
+                ]
+              ]
+            }
+          }
+        ],
+        "rules": {
+          "hero_dominance": {
+            "prefer_larger_than": [
+              "box",
+              "support"
+            ],
+            "max_support_visual_competition": "medium"
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 8,
+            "support_must_avoid_hero": true,
+            "support_must_avoid_support": true
+          },
+          "support_scaling": {
+            "attempt_scales": [
+              1.55,
+              1.35,
+              1.18,
+              1,
+              0.88,
+              0.76,
+              0.64
+            ]
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 62,
+            "blur": 7,
+            "offset": [
+              8,
+              12
+            ]
+          },
+          "text": {
+            "overlay_font_style": "black_bold_serif"
+          }
+        }
+      },
+      "sha256": "f7ef5891c78e9fb94eda73e7676baeec63fd05489cc68695717bcf0d7998a058"
+    },
+    {
+      "name": "主体特写 + 包装盒背板",
+      "definition": {
+        "id": "hero_closeup_package_backdrop",
+        "version": "1.5",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "box"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model_top_left",
+            "role": "model_code",
+            "box": [
+              40,
+              65,
+              380,
+              180
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero_closeup",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "closeup": {
+              "viewport": [
+                16,
+                185,
+                784,
+                712
+              ],
+              "zoom": 2.2,
+              "anchor": "top_center",
+              "fit": "height",
+              "center_x": 300,
+              "clip_to_viewport": false
+            }
+          },
+          {
+            "id": "package_backdrop",
+            "role": "box",
+            "required": true,
+            "max_items": 1,
+            "z_index": 5,
+            "variants": [
+              {
+                "center": [
+                  575,
+                  280
+                ],
+                "max_size": [
+                  380,
+                  510
+                ]
+              },
+              {
+                "center": [
+                  580,
+                  275
+                ],
+                "max_size": [
+                  370,
+                  500
+                ]
+              },
+              {
+                "center": [
+                  570,
+                  285
+                ],
+                "max_size": [
+                  390,
+                  520
+                ]
+              },
+              {
+                "center": [
+                  580,
+                  285
+                ],
+                "max_size": [
+                  375,
+                  510
+                ]
+              }
+            ],
+            "fallbacks": [
+              {
+                "kind": "secondary_view"
+              },
+              {
+                "kind": "plate",
+                "fill": "#F5F5F5",
+                "corner_radius": 24,
+                "carries": "model_code"
+              },
+              {
+                "kind": "drop"
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "hero_dominance": {
+            "min_canvas_occupancy": 0.34,
+            "target_canvas_occupancy": [
+              0.36,
+              0.46
+            ]
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": false,
+            "opacity": 40,
+            "blur": 5,
+            "offset": [
+              4,
+              6
+            ]
+          },
+          "package_readability": {
+            "required": true
+          },
+          "text": {
+            "keep_clear_of_hero": true,
+            "prefer_black_on_white": true
+          }
+        }
+      },
+      "sha256": "de532f0385077b0257e9b92b67be383b321bd4958a810c939abc9ba7be35b0b4"
+    },
+    {
+      "name": "偏置主体＋底排辅图",
+      "definition": {
+        "id": "hero_offset_support_bottom",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "slots": [
+          {
+            "id": "box",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 8,
+            "variants": [
+              {
+                "center": [
+                  575,
+                  193
+                ],
+                "max_size": [
+                  420,
+                  350
+                ]
+              },
+              {
+                "center": [
+                  585,
+                  188
+                ],
+                "max_size": [
+                  405,
+                  345
+                ]
+              },
+              {
+                "center": [
+                  590,
+                  183
+                ],
+                "max_size": [
+                  390,
+                  355
+                ]
+              },
+              {
+                "center": [
+                  585,
+                  188
+                ],
+                "max_size": [
+                  410,
+                  345
+                ]
+              }
+            ]
+          },
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  500,
+                  420
+                ],
+                "max_size": [
+                  565,
+                  620
+                ]
+              },
+              {
+                "center": [
+                  380,
+                  430
+                ],
+                "max_size": [
+                  610,
+                  620
+                ]
+              },
+              {
+                "center": [
+                  365,
+                  425
+                ],
+                "max_size": [
+                  620,
+                  650
+                ]
+              },
+              {
+                "center": [
+                  390,
+                  420
+                ],
+                "max_size": [
+                  650,
+                  675
+                ]
+              }
+            ]
+          },
+          {
+            "id": "support_bottom",
+            "role": "support",
+            "required": false,
+            "max_items": 3,
+            "z_index": 6,
+            "placement": "ordered_candidates",
+            "variants": [
+              {
+                "max_size": [
+                  230,
+                  210
+                ],
+                "preferred_centers": [
+                  [
+                    145,
+                    650
+                  ],
+                  [
+                    360,
+                    650
+                  ],
+                  [
+                    575,
+                    650
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  245,
+                  220
+                ],
+                "preferred_centers": [
+                  [
+                    130,
+                    625
+                  ],
+                  [
+                    680,
+                    625
+                  ],
+                  [
+                    690,
+                    500
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  235,
+                  215
+                ],
+                "preferred_centers": [
+                  [
+                    150,
+                    625
+                  ],
+                  [
+                    335,
+                    655
+                  ],
+                  [
+                    685,
+                    600
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  225,
+                  205
+                ],
+                "preferred_centers": [
+                  [
+                    125,
+                    610
+                  ],
+                  [
+                    675,
+                    605
+                  ],
+                  [
+                    390,
+                    610
+                  ]
+                ]
+              }
+            ],
+            "fallback_centers": {
+              "middle_first": [
+                [
+                  290,
+                  285
+                ],
+                [
+                  500,
+                  285
+                ],
+                [
+                  270,
+                  390
+                ],
+                [
+                  520,
+                  390
+                ],
+                [
+                  270,
+                  520
+                ],
+                [
+                  520,
+                  520
+                ],
+                [
+                  390,
+                  610
+                ]
+              ],
+              "edge_last": [
+                [
+                  125,
+                  175
+                ],
+                [
+                  125,
+                  300
+                ],
+                [
+                  125,
+                  455
+                ],
+                [
+                  130,
+                  610
+                ],
+                [
+                  300,
+                  645
+                ],
+                [
+                  510,
+                  645
+                ],
+                [
+                  680,
+                  585
+                ],
+                [
+                  680,
+                  455
+                ],
+                [
+                  680,
+                  315
+                ]
+              ]
+            }
+          }
+        ],
+        "rules": {
+          "hero_dominance": {
+            "prefer_larger_than": [
+              "box",
+              "support"
+            ]
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 8,
+            "support_must_avoid_hero": true,
+            "support_must_avoid_support": true
+          },
+          "support_scaling": {
+            "attempt_scales": [
+              1.75,
+              1.55,
+              1.35,
+              1.18,
+              1,
+              0.88,
+              0.76,
+              0.64
+            ]
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 62,
+            "blur": 7,
+            "offset": [
+              8,
+              12
+            ]
+          },
+          "text": {
+            "overlay_font_style": "black_bold_serif"
+          }
+        }
+      },
+      "sha256": "ea76196ad24559d0ac9a305bc60a59d5ead3011d96d1aeb5f476f866bc0c31a4"
+    },
+    {
+      "name": "主体＋右侧细节栏",
+      "definition": {
+        "id": "hero_right_detail_panels",
+        "version": "1.6",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 20,
+          "reserved_zones": [
+            {
+              "id": "hero_header",
+              "box": [
+                0,
+                0,
+                560,
+                100
+              ],
+              "avoid_for": [
+                "hero"
+              ]
+            },
+            {
+              "id": "hero_footer",
+              "box": [
+                0,
+                720,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "text_zones": [],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  355,
+                  430
+                ],
+                "max_size": [
+                  450,
+                  580
+                ]
+              },
+              {
+                "center": [
+                  351,
+                  426
+                ],
+                "max_size": [
+                  450,
+                  580
+                ]
+              },
+              {
+                "center": [
+                  355,
+                  428
+                ],
+                "max_size": [
+                  450,
+                  580
+                ]
+              },
+              {
+                "center": [
+                  353,
+                  430
+                ],
+                "max_size": [
+                  450,
+                  580
+                ]
+              }
+            ]
+          },
+          {
+            "id": "package",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 12,
+            "variants": [
+              {
+                "center": [
+                  145,
+                  190
+                ],
+                "max_size": [
+                  250,
+                  310
+                ]
+              },
+              {
+                "center": [
+                  149,
+                  194
+                ],
+                "max_size": [
+                  250,
+                  310
+                ]
+              },
+              {
+                "center": [
+                  145,
+                  198
+                ],
+                "max_size": [
+                  250,
+                  310
+                ]
+              },
+              {
+                "center": [
+                  153,
+                  190
+                ],
+                "max_size": [
+                  250,
+                  310
+                ]
+              }
+            ]
+          },
+          {
+            "id": "right_details",
+            "role": "support",
+            "required": false,
+            "max_items": 3,
+            "z_index": 8,
+            "placement": "matrix",
+            "matrix": {
+              "area": [
+                590,
+                40,
+                780,
+                700
+              ],
+              "columns": 1,
+              "rows": 3,
+              "cell_padding": 10,
+              "max_item_size": [
+                170,
+                178
+              ]
+            },
+            "panel": {
+              "adaptive_rows": true,
+              "border_color": "#D8C99E",
+              "background": "#FFFFFF",
+              "border_width": 1,
+              "radius": 12,
+              "gap": 16
+            }
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "deduplicate_near_identical_images": true,
+            "never_duplicate_same_source_to_fill_slot": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 6
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 25,
+            "blur": 7,
+            "offset": [
+              2,
+              3
+            ]
+          },
+          "hero_dominance": {
+            "target_height_ratio": [
+              0.6875,
+              0.725
+            ]
+          },
+          "text": {
+            "overlay_font_style": "black_bold_serif"
+          }
+        }
+      },
+      "sha256": "5241aa2d1fe1ed0a34bd1ebaf58113d40ad6175ff665d5e1737359781f86507a"
+    },
+    {
+      "name": "雾紫 · 剪影海报",
+      "definition": {
+        "id": "iris_echo_portrait",
+        "version": "1.0",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#EBE6FC",
+          "safe_margin": 22,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                680,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model",
+            "role": "model_code",
+            "box": [
+              230,
+              44,
+              570,
+              159
+            ],
+            "font_style": "black_bold_serif",
+            "align": "center",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 20,
+            "variants": [
+              {
+                "center": [
+                  461,
+                  420
+                ],
+                "max_size": [
+                  608,
+                  496
+                ]
+              },
+              {
+                "center": [
+                  470,
+                  417
+                ],
+                "max_size": [
+                  584,
+                  490
+                ]
+              },
+              {
+                "center": [
+                  495,
+                  419
+                ],
+                "max_size": [
+                  540,
+                  498
+                ]
+              },
+              {
+                "center": [
+                  455,
+                  416
+                ],
+                "max_size": [
+                  603,
+                  494
+                ]
+              }
+            ],
+            "source_selection": {
+              "preferred_view_types": [
+                "front",
+                "standing",
+                "front_three_quarter"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ]
+            },
+            "effects": {
+              "outline_color": "#FFFFFF",
+              "outline_width": 7,
+              "outline_opacity": 1
+            }
+          },
+          {
+            "id": "silhouette",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 5,
+            "variants": [
+              {
+                "center": [
+                  203,
+                  424
+                ],
+                "max_size": [
+                  728,
+                  487
+                ]
+              },
+              {
+                "center": [
+                  214,
+                  420
+                ],
+                "max_size": [
+                  709,
+                  488
+                ]
+              },
+              {
+                "center": [
+                  196,
+                  417
+                ],
+                "max_size": [
+                  725,
+                  484
+                ]
+              },
+              {
+                "center": [
+                  215,
+                  421
+                ],
+                "max_size": [
+                  720,
+                  481
+                ]
+              }
+            ],
+            "reuse_asset_from_slot": "hero",
+            "effects": {
+              "grayscale": true,
+              "opacity": 0.19
+            },
+            "source_crop": [
+              0,
+              0,
+              1,
+              0.62
+            ]
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "prefer_pose_diversity": true,
+            "deduplicate_near_identical_images": true,
+            "never_duplicate_same_source_to_fill_slot": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": false
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true
+          }
+        }
+      },
+      "sha256": "a454a0c821895ac7e742d858c42f073280447aaf0f63ffa6e3c6180d8af10c19"
+    },
+    {
+      "name": "套件零件矩阵",
+      "definition": {
+        "id": "kit_parts_matrix_showcase",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model_code_top_left",
+            "role": "model_code",
+            "box": [
+              55,
+              55,
+              395,
+              170
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero_large_left",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  265,
+                  455
+                ],
+                "max_size": [
+                  470,
+                  590
+                ]
+              },
+              {
+                "center": [
+                  300,
+                  465
+                ],
+                "max_size": [
+                  500,
+                  575
+                ]
+              },
+              {
+                "center": [
+                  255,
+                  480
+                ],
+                "max_size": [
+                  465,
+                  560
+                ]
+              },
+              {
+                "center": [
+                  315,
+                  455
+                ],
+                "max_size": [
+                  490,
+                  585
+                ]
+              }
+            ]
+          },
+          {
+            "id": "package_top_right",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 7,
+            "variants": [
+              {
+                "center": [
+                  620,
+                  165
+                ],
+                "max_size": [
+                  330,
+                  220
+                ]
+              },
+              {
+                "center": [
+                  610,
+                  175
+                ],
+                "max_size": [
+                  340,
+                  230
+                ]
+              },
+              {
+                "center": [
+                  625,
+                  170
+                ],
+                "max_size": [
+                  320,
+                  225
+                ]
+              },
+              {
+                "center": [
+                  600,
+                  180
+                ],
+                "max_size": [
+                  350,
+                  235
+                ]
+              }
+            ]
+          },
+          {
+            "id": "parts_matrix",
+            "role": "support",
+            "required": true,
+            "max_items": 10,
+            "z_index": 6,
+            "placement": "matrix",
+            "matrix": {
+              "area": [
+                455,
+                245,
+                755,
+                690
+              ],
+              "columns": 2,
+              "rows": 5,
+              "cell_padding": 8,
+              "max_item_size": [
+                130,
+                86
+              ]
+            }
+          }
+        ],
+        "rules": {
+          "matrix": {
+            "preserve_grid_readability": true,
+            "prefer_small_parts_over_duplicate_poses": true
+          },
+          "hero_dominance": {
+            "prefer_larger_than": [
+              "box",
+              "support"
+            ]
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 6
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 50,
+            "blur": 6,
+            "offset": [
+              6,
+              10
+            ]
+          }
+        }
+      },
+      "sha256": "15054ac0b26a86e041bb39e0a72f5643fc8f3d4f6dca7009d0452c6eda7f5a4c"
+    },
+    {
+      "name": "柠黄 · 开箱三角",
+      "definition": {
+        "id": "lemon_unboxing_triptych",
+        "version": "1.0",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFF4CA",
+          "safe_margin": 22,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                680,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model",
+            "role": "model_code",
+            "box": [
+              48,
+              539,
+              388,
+              654
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 20,
+            "variants": [
+              {
+                "center": [
+                  241,
+                  278
+                ],
+                "max_size": [
+                  430,
+                  482
+                ]
+              },
+              {
+                "center": [
+                  242,
+                  275
+                ],
+                "max_size": [
+                  428,
+                  468
+                ]
+              },
+              {
+                "center": [
+                  236,
+                  273
+                ],
+                "max_size": [
+                  421,
+                  475
+                ]
+              },
+              {
+                "center": [
+                  240,
+                  287
+                ],
+                "max_size": [
+                  428,
+                  465
+                ]
+              }
+            ],
+            "source_selection": {
+              "preferred_view_types": [
+                "front",
+                "standing",
+                "front_three_quarter",
+                "action"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ],
+              "selection_priority": [
+                "优先选头部清晰且接近画面上方居中的正面全身照，避免头部被遮挡或偏到边缘"
+              ]
+            },
+            "effects": {
+              "outline_color": "#FFFFFF",
+              "outline_width": 6,
+              "outline_opacity": 1
+            }
+          },
+          {
+            "id": "package",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  620,
+                  190
+                ],
+                "max_size": [
+                  290,
+                  288
+                ]
+              },
+              {
+                "center": [
+                  624,
+                  187
+                ],
+                "max_size": [
+                  278,
+                  284
+                ]
+              },
+              {
+                "center": [
+                  614,
+                  186
+                ],
+                "max_size": [
+                  294,
+                  298
+                ]
+              },
+              {
+                "center": [
+                  625,
+                  190
+                ],
+                "max_size": [
+                  280,
+                  287
+                ]
+              }
+            ],
+            "fallbacks": [
+              {
+                "kind": "secondary_view"
+              },
+              {
+                "kind": "drop"
+              }
+            ]
+          },
+          {
+            "id": "portrait",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 15,
+            "variants": [
+              {
+                "center": [
+                  588,
+                  510
+                ],
+                "max_size": [
+                  336,
+                  310
+                ]
+              },
+              {
+                "center": [
+                  597,
+                  500
+                ],
+                "max_size": [
+                  323,
+                  285
+                ]
+              },
+              {
+                "center": [
+                  600,
+                  528
+                ],
+                "max_size": [
+                  327,
+                  268
+                ]
+              },
+              {
+                "center": [
+                  592,
+                  513
+                ],
+                "max_size": [
+                  296,
+                  310
+                ]
+              }
+            ],
+            "reuse_asset_from_slot": "hero",
+            "source_crop": [
+              0.266,
+              0,
+              0.638,
+              0.368
+            ]
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "prefer_pose_diversity": true,
+            "deduplicate_near_identical_images": true,
+            "never_duplicate_same_source_to_fill_slot": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 48,
+            "blur": 10,
+            "offset": [
+              2,
+              7
+            ]
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true
+          }
+        }
+      },
+      "sha256": "42fd6ecc8bd0c655ec0eeb7db9c9008a120ceb878b8aa9de56a9e5ac944c2a83"
+    },
+    {
+      "name": "薄荷 · 宽屏特写",
+      "definition": {
+        "id": "mint_cinema_closeup",
+        "version": "1.0",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#DEF5EB",
+          "safe_margin": 22,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                680,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model",
+            "role": "model_code",
+            "box": [
+              48,
+              522,
+              388,
+              637
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 20,
+            "variants": [
+              {
+                "center": [
+                  595,
+                  541
+                ],
+                "max_size": [
+                  333,
+                  240
+                ]
+              },
+              {
+                "center": [
+                  576,
+                  544
+                ],
+                "max_size": [
+                  332,
+                  225
+                ]
+              },
+              {
+                "center": [
+                  580,
+                  558
+                ],
+                "max_size": [
+                  350,
+                  210
+                ]
+              },
+              {
+                "center": [
+                  564,
+                  531
+                ],
+                "max_size": [
+                  320,
+                  251
+                ]
+              }
+            ],
+            "source_selection": {
+              "preferred_view_types": [
+                "front",
+                "standing",
+                "front_three_quarter",
+                "action"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ],
+              "selection_priority": [
+                "优先选头部清晰且接近画面上方居中的正面全身照，避免头部被遮挡或偏到边缘"
+              ]
+            },
+            "effects": {
+              "outline_color": "#FFFFFF",
+              "outline_width": 4,
+              "outline_opacity": 1
+            }
+          },
+          {
+            "id": "portrait",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 5,
+            "variants": [
+              {
+                "center": [
+                  400,
+                  226
+                ],
+                "max_size": [
+                  736,
+                  380
+                ]
+              },
+              {
+                "center": [
+                  396,
+                  226
+                ],
+                "max_size": [
+                  700,
+                  394
+                ]
+              },
+              {
+                "center": [
+                  408,
+                  237
+                ],
+                "max_size": [
+                  717,
+                  382
+                ]
+              },
+              {
+                "center": [
+                  400,
+                  228
+                ],
+                "max_size": [
+                  680,
+                  370
+                ]
+              }
+            ],
+            "reuse_asset_from_slot": "hero",
+            "source_crop": [
+              0.207,
+              0,
+              0.717,
+              0.31
+            ]
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "prefer_pose_diversity": true,
+            "deduplicate_near_identical_images": true,
+            "never_duplicate_same_source_to_fill_slot": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 48,
+            "blur": 10,
+            "offset": [
+              2,
+              7
+            ]
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true
+          }
+        }
+      },
+      "sha256": "5ada119a00bcb4ff3d9f844a419fc7f93af4c93b552c94363f958ffc15c4087e"
+    },
+    {
+      "name": "型号＋主体与包装",
+      "definition": {
+        "id": "model_code_left_hero_package",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model_code_left",
+            "role": "model_code",
+            "box": [
+              48,
+              40,
+              388,
+              155
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  380,
+                  460
+                ],
+                "max_size": [
+                  560,
+                  610
+                ]
+              },
+              {
+                "center": [
+                  420,
+                  445
+                ],
+                "max_size": [
+                  610,
+                  590
+                ]
+              },
+              {
+                "center": [
+                  365,
+                  470
+                ],
+                "max_size": [
+                  570,
+                  620
+                ]
+              },
+              {
+                "center": [
+                  405,
+                  455
+                ],
+                "max_size": [
+                  590,
+                  600
+                ]
+              }
+            ]
+          },
+          {
+            "id": "box_or_context",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 7,
+            "variants": [
+              {
+                "center": [
+                  590,
+                  185
+                ],
+                "max_size": [
+                  390,
+                  305
+                ]
+              },
+              {
+                "center": [
+                  605,
+                  210
+                ],
+                "max_size": [
+                  355,
+                  320
+                ]
+              },
+              {
+                "center": [
+                  575,
+                  190
+                ],
+                "max_size": [
+                  380,
+                  300
+                ]
+              },
+              {
+                "center": [
+                  610,
+                  185
+                ],
+                "max_size": [
+                  340,
+                  300
+                ]
+              }
+            ]
+          },
+          {
+            "id": "support_small",
+            "role": "support",
+            "required": false,
+            "max_items": 2,
+            "z_index": 6,
+            "placement": "right_or_lower_whitespace",
+            "variants": [
+              {
+                "max_size": [
+                  170,
+                  155
+                ],
+                "preferred_centers": [
+                  [
+                    610,
+                    520
+                  ],
+                  [
+                    520,
+                    615
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  160,
+                  150
+                ],
+                "preferred_centers": [
+                  [
+                    630,
+                    500
+                  ],
+                  [
+                    520,
+                    620
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  175,
+                  160
+                ],
+                "preferred_centers": [
+                  [
+                    600,
+                    535
+                  ],
+                  [
+                    500,
+                    625
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  155,
+                  145
+                ],
+                "preferred_centers": [
+                  [
+                    640,
+                    515
+                  ],
+                  [
+                    510,
+                    610
+                  ]
+                ]
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "text": {
+            "keep_clear_of_hero": true,
+            "prefer_black_on_white": true
+          },
+          "hero_dominance": {
+            "prefer_larger_than": [
+              "box",
+              "support"
+            ]
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 8
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 62,
+            "blur": 7,
+            "offset": [
+              8,
+              12
+            ]
+          }
+        }
+      },
+      "sha256": "fcc4a239824fb6c58fd94938d47b7bf43f37370f243103100bbfd05b980dd434"
+    },
+    {
+      "name": "多姿态标题拼贴",
+      "definition": {
+        "id": "multi_pose_set_with_title",
+        "version": "1.2",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model_code_right",
+            "role": "model_code",
+            "box": [
+              420,
+              55,
+              760,
+              170
+            ],
+            "font_style": "black_bold_serif",
+            "align": "center",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero_primary_pose",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  300,
+                  375
+                ],
+                "max_size": [
+                  360,
+                  470
+                ]
+              },
+              {
+                "center": [
+                  385,
+                  345
+                ],
+                "max_size": [
+                  360,
+                  460
+                ]
+              },
+              {
+                "center": [
+                  250,
+                  430
+                ],
+                "max_size": [
+                  380,
+                  500
+                ]
+              },
+              {
+                "center": [
+                  335,
+                  395
+                ],
+                "max_size": [
+                  365,
+                  485
+                ]
+              }
+            ]
+          },
+          {
+            "id": "set_support_poses",
+            "role": "support",
+            "required": true,
+            "max_items": 5,
+            "z_index": 7,
+            "placement": "large_secondary_mode",
+            "variants": [
+              {
+                "max_size": [
+                  220,
+                  235
+                ],
+                "preferred_centers": [
+                  [
+                    535,
+                    305
+                  ],
+                  [
+                    565,
+                    500
+                  ],
+                  [
+                    680,
+                    500
+                  ],
+                  [
+                    450,
+                    560
+                  ],
+                  [
+                    345,
+                    565
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  210,
+                  225
+                ],
+                "preferred_centers": [
+                  [
+                    520,
+                    300
+                  ],
+                  [
+                    555,
+                    490
+                  ],
+                  [
+                    665,
+                    485
+                  ],
+                  [
+                    455,
+                    550
+                  ],
+                  [
+                    335,
+                    555
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  205,
+                  220
+                ],
+                "preferred_centers": [
+                  [
+                    545,
+                    320
+                  ],
+                  [
+                    650,
+                    500
+                  ],
+                  [
+                    445,
+                    555
+                  ],
+                  [
+                    235,
+                    260
+                  ],
+                  [
+                    625,
+                    305
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  215,
+                  230
+                ],
+                "preferred_centers": [
+                  [
+                    505,
+                    315
+                  ],
+                  [
+                    510,
+                    515
+                  ],
+                  [
+                    660,
+                    500
+                  ],
+                  [
+                    250,
+                    555
+                  ],
+                  [
+                    645,
+                    350
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "id": "package",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 6,
+            "variants": [
+              {
+                "center": [
+                  220,
+                  565
+                ],
+                "max_size": [
+                  280,
+                  220
+                ]
+              },
+              {
+                "center": [
+                  205,
+                  210
+                ],
+                "max_size": [
+                  285,
+                  235
+                ]
+              },
+              {
+                "center": [
+                  230,
+                  555
+                ],
+                "max_size": [
+                  290,
+                  225
+                ]
+              },
+              {
+                "center": [
+                  600,
+                  185
+                ],
+                "max_size": [
+                  290,
+                  235
+                ]
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "set_display": {
+            "support_can_show_alternate_colors_or_poses": true
+          },
+          "text": {
+            "keep_clear_of_hero": true,
+            "prefer_black_on_white": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 52,
+            "blur": 6,
+            "offset": [
+              6,
+              10
+            ]
+          }
+        }
+      },
+      "sha256": "c5a9429af923aec949a749df2dd51c5e1fe2e261facc0e2a7df838a9de5efb2d"
+    },
+    {
+      "name": "包装变体堆叠",
+      "definition": {
+        "id": "package_variant_stack_catalog",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "variant_codes_top_left",
+            "role": "variant_codes",
+            "box": [
+              16,
+              16,
+              356,
+              131
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          },
+          {
+            "id": "variant_codes_top_left_2",
+            "role": "variant_codes",
+            "box": [
+              16,
+              133,
+              356,
+              248
+            ],
+            "font_style": "black_bold_serif",
+            "align": "left",
+            "max_lines": 1
+          },
+          {
+            "id": "variant_codes_bottom_right",
+            "role": "variant_codes",
+            "box": [
+              444,
+              474,
+              784,
+              589
+            ],
+            "font_style": "black_bold_serif",
+            "align": "center",
+            "max_lines": 1
+          },
+          {
+            "id": "variant_codes_bottom_right_2",
+            "role": "variant_codes",
+            "box": [
+              444,
+              591,
+              784,
+              706
+            ],
+            "font_style": "black_bold_serif",
+            "align": "center",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "package_stack",
+            "role": "box",
+            "required": true,
+            "max_items": 4,
+            "z_index": 8,
+            "placement": "overlapping_stack",
+            "variants": [
+              {
+                "max_size": [
+                  305,
+                  440
+                ],
+                "preferred_centers": [
+                  [
+                    155,
+                    455
+                  ],
+                  [
+                    360,
+                    390
+                  ],
+                  [
+                    545,
+                    305
+                  ],
+                  [
+                    660,
+                    215
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  300,
+                  430
+                ],
+                "preferred_centers": [
+                  [
+                    175,
+                    430
+                  ],
+                  [
+                    380,
+                    365
+                  ],
+                  [
+                    570,
+                    300
+                  ],
+                  [
+                    660,
+                    225
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  315,
+                  450
+                ],
+                "preferred_centers": [
+                  [
+                    160,
+                    465
+                  ],
+                  [
+                    375,
+                    405
+                  ],
+                  [
+                    565,
+                    315
+                  ],
+                  [
+                    670,
+                    235
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  295,
+                  420
+                ],
+                "preferred_centers": [
+                  [
+                    180,
+                    445
+                  ],
+                  [
+                    375,
+                    390
+                  ],
+                  [
+                    555,
+                    315
+                  ],
+                  [
+                    650,
+                    230
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "id": "loose_product_optional",
+            "role": "hero",
+            "required": false,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  420,
+                  520
+                ],
+                "max_size": [
+                  300,
+                  260
+                ]
+              },
+              {
+                "center": [
+                  450,
+                  520
+                ],
+                "max_size": [
+                  290,
+                  250
+                ]
+              },
+              {
+                "center": [
+                  400,
+                  535
+                ],
+                "max_size": [
+                  310,
+                  260
+                ]
+              },
+              {
+                "center": [
+                  430,
+                  525
+                ],
+                "max_size": [
+                  295,
+                  250
+                ]
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "package_stack": {
+            "allow_overlap": true,
+            "preserve_front_panels": true
+          },
+          "text": {
+            "variant_codes_should_match_visible_products": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 45,
+            "blur": 5,
+            "offset": [
+              5,
+              8
+            ]
+          }
+        }
+      },
+      "sha256": "11aa66cc9388eeee544ac65732a1ae0bbfeb140e40f1759753d14d8ca3bd4d3d"
+    },
+    {
+      "name": "蜜桃 · 大头与全身",
+      "definition": {
+        "id": "peach_portrait_duet",
+        "version": "1.0",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFE6DE",
+          "safe_margin": 22,
+          "reserved_zones": [
+            {
+              "id": "store_footer",
+              "box": [
+                0,
+                680,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support",
+                "text"
+              ]
+            }
+          ]
+        },
+        "text_zones": [
+          {
+            "id": "model",
+            "role": "model_code",
+            "box": [
+              419,
+              55,
+              759,
+              170
+            ],
+            "font_style": "black_bold_serif",
+            "align": "center",
+            "max_lines": 1
+          }
+        ],
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 20,
+            "variants": [
+              {
+                "center": [
+                  567,
+                  430
+                ],
+                "max_size": [
+                  410,
+                  466
+                ]
+              },
+              {
+                "center": [
+                  581,
+                  420
+                ],
+                "max_size": [
+                  380,
+                  461
+                ]
+              },
+              {
+                "center": [
+                  558,
+                  442
+                ],
+                "max_size": [
+                  420,
+                  430
+                ]
+              },
+              {
+                "center": [
+                  574,
+                  430
+                ],
+                "max_size": [
+                  394,
+                  455
+                ]
+              }
+            ],
+            "source_selection": {
+              "preferred_view_types": [
+                "front",
+                "standing",
+                "front_three_quarter",
+                "action"
+              ],
+              "preferred_framing": [
+                "full",
+                "three_quarter"
+              ],
+              "selection_priority": [
+                "优先选头部清晰且接近画面上方居中的正面全身照，避免头部被遮挡或偏到边缘"
+              ]
+            },
+            "effects": {
+              "outline_color": "#FFFFFF",
+              "outline_width": 5,
+              "outline_opacity": 1
+            }
+          },
+          {
+            "id": "portrait",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 5,
+            "variants": [
+              {
+                "center": [
+                  221,
+                  354
+                ],
+                "max_size": [
+                  398,
+                  620
+                ]
+              },
+              {
+                "center": [
+                  225,
+                  359
+                ],
+                "max_size": [
+                  400,
+                  607
+                ]
+              },
+              {
+                "center": [
+                  222,
+                  340
+                ],
+                "max_size": [
+                  395,
+                  580
+                ]
+              },
+              {
+                "center": [
+                  226,
+                  371
+                ],
+                "max_size": [
+                  400,
+                  588
+                ]
+              }
+            ],
+            "reuse_asset_from_slot": "hero",
+            "source_crop": [
+              0.282,
+              0,
+              0.61,
+              0.425
+            ]
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "prefer_pose_diversity": true,
+            "deduplicate_near_identical_images": true,
+            "never_duplicate_same_source_to_fill_slot": true
+          },
+          "collision": {
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 48,
+            "blur": 10,
+            "offset": [
+              2,
+              7
+            ]
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true
+          }
+        }
+      },
+      "sha256": "e23ea5e4aebd0109fa1d4f958922bf57ccc23f1004ee2dd0ede4e010c178d497"
+    },
+    {
+      "name": "三姿态拼贴（白底）",
+      "definition": {
+        "id": "three_pose_figure_collage_white",
+        "version": "1.2",
+        "status": "active",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 0,
+          "reserved_zones": []
+        },
+        "text_zones": [],
+        "slots": [
+          {
+            "id": "rear_view_background",
+            "role": "support",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "source_selection": {
+              "product_match": "same_product",
+              "expected_class": "figure",
+              "view_type": [
+                "rear",
+                "back"
+              ],
+              "framing": [
+                "full",
+                "three_quarter"
+              ],
+              "prefer": [
+                "清晰的背部细节",
+                "完整的身体轮廓",
+                "尽可能完整的腿部",
+                "清晰度最高的源图"
+              ],
+              "exclude": [
+                "包装盒",
+                "与其他槽位重复的源图",
+                "只有背景而没有商品的图片"
+              ]
+            },
+            "closeup": {
+              "viewport": [
+                160,
+                0,
+                610,
+                770
+              ],
+              "zoom": 1.0,
+              "anchor": "top_center",
+              "fit": "height",
+              "center_x": 380,
+              "clip_to_viewport": false
+            }
+          },
+          {
+            "id": "front_view_right",
+            "role": "support",
+            "required": true,
+            "max_items": 1,
+            "z_index": 20,
+            "source_selection": {
+              "product_match": "same_product",
+              "expected_class": "figure",
+              "view_type": [
+                "front",
+                "front_three_quarter"
+              ],
+              "framing": [
+                "full",
+                "three_quarter"
+              ],
+              "prefer": [
+                "正面或斜前方站姿",
+                "能够辨认人物面部",
+                "服装和主体配色清晰",
+                "与背面图姿态明显不同"
+              ],
+              "exclude": [
+                "与其他槽位重复的源图",
+                "包装盒",
+                "主体被严重遮挡的图片"
+              ]
+            },
+            "closeup": {
+              "viewport": [
+                430,
+                40,
+                800,
+                800
+              ],
+              "zoom": 1.0,
+              "anchor": "top_center",
+              "fit": "height",
+              "center_x": 650,
+              "clip_to_viewport": false
+            }
+          },
+          {
+            "id": "action_pose_left_hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 30,
+            "source_selection": {
+              "product_match": "same_product",
+              "expected_class": "figure",
+              "view_type": [
+                "dynamic",
+                "front_three_quarter",
+                "action"
+              ],
+              "framing": [
+                "closeup",
+                "full",
+                "three_quarter"
+              ],
+              "prefer": [
+                "攻击或飞行动作",
+                "具有明显透视感",
+                "头部和上半身清晰",
+                "能够形成强烈的视觉冲击"
+              ],
+              "exclude": [
+                "与其他槽位重复的源图",
+                "包装盒",
+                "主体被文字遮挡严重的图片"
+              ]
+            },
+            "closeup": {
+              "viewport": [
+                0,
+                80,
+                680,
+                800
+              ],
+              "zoom": 1.08,
+              "anchor": "top_center",
+              "fit": "height",
+              "center_x": 250,
+              "clip_to_viewport": false
+            }
+          }
+        ],
+        "rules": {
+          "source_selection": {
+            "same_product_required": true,
+            "distinct_source_images_required": true,
+            "allow_same_product_multiple_views": true,
+            "deduplicate_near_identical_images": true,
+            "prefer_pose_diversity": true
+          },
+          "background_removal": {
+            "enabled": true,
+            "method": "product_instance_segmentation",
+            "preserve_original_product_pixels": true,
+            "do_not_regenerate_product": true,
+            "remove": [
+              "scene_background",
+              "floor",
+              "clouds",
+              "speech_bubble",
+              "speech_bubble_text",
+              "display_base",
+              "display_stand",
+              "legal_disclaimer",
+              "source_image_watermarks"
+            ],
+            "preserve": [
+              "toy_figure",
+              "physically_attached_accessories",
+              "product_effect_parts"
+            ],
+            "preserve_translucent_accessories": true,
+            "use_tight_alpha_bounds": true
+          },
+          "collage": {
+            "allow_alpha_overlap": true,
+            "prevent_alpha_overlap": false,
+            "min_gap_px": 0,
+            "allow_canvas_overflow": true,
+            "clip_to_canvas": true,
+            "render_order": [
+              "rear_view_background",
+              "front_view_right",
+              "action_pose_left_hero"
+            ],
+            "min_pictures": 2,
+            "canvas_fill": {
+              "min_union": 0.4,
+              "max_union": 0.7,
+              "min_hierarchy": 1.35
+            }
+          },
+          "hero_dominance": {
+            "min_canvas_occupancy": 0.28,
+            "target_canvas_occupancy": [
+              0.35,
+              0.5
+            ],
+            "measure": "visible_alpha_pixels_after_canvas_clip"
+          },
+          "figure_integrity": {
+            "preserve_original_geometry": true,
+            "preserve_original_colors": true,
+            "no_ai_redrawing": true,
+            "no_nonuniform_scaling": true,
+            "allow_partial_canvas_crop": true
+          },
+          "cascade": {
+            "protect_head": 0.24,
+            "center_largest": true,
+            "balance_margins": true,
+            "max_shift": 0.16
+          },
+          "fallback": {
+            "allow_two_pose_degraded_candidate": true,
+            "never_duplicate_same_source_to_fill_slot": true,
+            "prefer_clear_distinct_views": true
+          },
+          "text": {
+            "overlay_font_style": "black_bold_serif"
+          }
+        }
+      },
+      "sha256": "031262fad4ce8b1c9d4a11a31b0ed748bb78a2a54045ac27d926b1a0dc649715"
+    },
+    {
+      "name": "横向大主体",
+      "definition": {
+        "id": "wide_hero_horizontal_showcase",
+        "version": "1.1",
+        "status": "draft",
+        "canvas": {
+          "width": 800,
+          "height": 800,
+          "background": "#FFFFFF",
+          "safe_margin": 16,
+          "reserved_zones": [
+            {
+              "id": "bottom_store_overlay",
+              "box": [
+                0,
+                712,
+                800,
+                800
+              ],
+              "avoid_for": [
+                "hero",
+                "box",
+                "support"
+              ]
+            }
+          ]
+        },
+        "slots": [
+          {
+            "id": "hero",
+            "role": "hero",
+            "required": true,
+            "max_items": 1,
+            "z_index": 10,
+            "variants": [
+              {
+                "center": [
+                  400,
+                  430
+                ],
+                "max_size": [
+                  720,
+                  470
+                ]
+              },
+              {
+                "center": [
+                  390,
+                  450
+                ],
+                "max_size": [
+                  735,
+                  455
+                ]
+              },
+              {
+                "center": [
+                  410,
+                  420
+                ],
+                "max_size": [
+                  700,
+                  500
+                ]
+              },
+              {
+                "center": [
+                  400,
+                  455
+                ],
+                "max_size": [
+                  740,
+                  430
+                ]
+              }
+            ]
+          },
+          {
+            "id": "box",
+            "role": "box",
+            "required": false,
+            "max_items": 1,
+            "z_index": 8,
+            "variants": [
+              {
+                "center": [
+                  600,
+                  185
+                ],
+                "max_size": [
+                  360,
+                  285
+                ]
+              },
+              {
+                "center": [
+                  610,
+                  190
+                ],
+                "max_size": [
+                  340,
+                  290
+                ]
+              },
+              {
+                "center": [
+                  585,
+                  180
+                ],
+                "max_size": [
+                  370,
+                  275
+                ]
+              },
+              {
+                "center": [
+                  600,
+                  195
+                ],
+                "max_size": [
+                  350,
+                  285
+                ]
+              }
+            ]
+          },
+          {
+            "id": "support_side",
+            "role": "support",
+            "required": false,
+            "max_items": 3,
+            "z_index": 6,
+            "placement": "side_and_upper_whitespace",
+            "variants": [
+              {
+                "max_size": [
+                  205,
+                  185
+                ],
+                "preferred_centers": [
+                  [
+                    150,
+                    235
+                  ],
+                  [
+                    650,
+                    255
+                  ],
+                  [
+                    160,
+                    610
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  195,
+                  175
+                ],
+                "preferred_centers": [
+                  [
+                    130,
+                    300
+                  ],
+                  [
+                    675,
+                    315
+                  ],
+                  [
+                    665,
+                    585
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  210,
+                  190
+                ],
+                "preferred_centers": [
+                  [
+                    145,
+                    245
+                  ],
+                  [
+                    650,
+                    245
+                  ],
+                  [
+                    400,
+                    620
+                  ]
+                ]
+              },
+              {
+                "max_size": [
+                  190,
+                  170
+                ],
+                "preferred_centers": [
+                  [
+                    130,
+                    610
+                  ],
+                  [
+                    680,
+                    585
+                  ],
+                  [
+                    400,
+                    245
+                  ]
+                ]
+              }
+            ]
+          }
+        ],
+        "rules": {
+          "shape_fit": {
+            "hero_prefer_aspect_ratio_min": 1.25
+          },
+          "hero_dominance": {
+            "prefer_larger_than": [
+              "box",
+              "support"
+            ]
+          },
+          "collision": {
+            "prevent_alpha_overlap": true,
+            "min_gap_px": 8
+          },
+          "shadow": {
+            "enabled": true,
+            "opacity": 62,
+            "blur": 7,
+            "offset": [
+              8,
+              12
+            ]
+          },
+          "text": {
+            "overlay_font_style": "black_bold_serif"
+          }
+        }
+      },
+      "sha256": "5cbe2a117706cea6439a3adfdcfb12342eb6cab722650f5d91719d60712901d4"
+    }
+  ]
+}

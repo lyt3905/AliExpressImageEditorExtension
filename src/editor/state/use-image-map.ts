@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export type ImageMap = Record<string, HTMLImageElement>;
 
@@ -9,11 +9,12 @@ export type ImageMap = Record<string, HTMLImageElement>;
  */
 export function useImageMap(urls: readonly string[]): ImageMap {
   const [images, setImages] = useState<ImageMap>({});
-  const loadedRef = useRef<Set<string>>(new Set(loadedRefInit()));
   const key = urls.join('|');
 
   useEffect(() => {
-    const pending = urls.filter((url) => url && !loadedRef.current.has(url));
+    // Only published images count. A newly loaded logo can cancel the
+    // previous batch after some URLs decoded but before setImages ran.
+    const pending = urls.filter((url) => url && !Object.hasOwn(images, url));
     if (pending.length === 0) return;
 
     let cancelled = false;
@@ -30,7 +31,7 @@ export function useImageMap(urls: readonly string[]): ImageMap {
     for (const url of pending) {
       const image = new Image();
       image.onload = () => {
-        loadedRef.current.add(url);
+        if (cancelled) return;
         loaded[url] = image;
         settle();
       };
@@ -47,8 +48,4 @@ export function useImageMap(urls: readonly string[]): ImageMap {
   }, [key]);
 
   return images;
-}
-
-function loadedRefInit(): Set<string> {
-  return new Set<string>();
 }

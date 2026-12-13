@@ -16,9 +16,8 @@
  * source image, and the hero/box decision is a pure function of the material set.
  * So both are cached against the SOURCE, not against the session:
  *
- *   - cut-out      keyed by source-image identity  (a CDN url, or size+bytes for
- *                  an uploaded file) → cached blob id, so a new session adopts
- *                  the blob instead of uploading again;
+ *   - cut-out      current cross-session reuse is handled by cutout-cache.ts.
+ *                  The old cut-out index remains readable for the clear action;
  *   - AI binding   keyed by the material set + the vision model, stored in terms
  *                  of IMAGE IDENTITY (never material ids, they are session-scoped)
  *                  and mapped back to this session's materials on read;
@@ -34,10 +33,6 @@
  * explain to a seller. Two consequences worth knowing:
  *
  *   - a re-ordered shot list does NOT miss (identities are sorted);
- *   - a product whose photos were edited in place on the AliExpress side does
- *     keep its old cut-out as long as the CDN url is unchanged. That is the same
- *     assumption the image downloader already makes, and the fix is a manual
- *     「清除缓存」.
  *
  * ## What this module deliberately does not do
  *
@@ -57,6 +52,7 @@ import {
 } from '../shared/constants';
 import { canonicalImageUrl } from '../shared/image-url';
 import { deleteBlob, getBlob, putBlob } from './indexed-db';
+import { createCutoutCache } from './cutout-cache';
 
 /** The parts of a session image that can identify it across sessions. */
 export interface CacheableImage {
@@ -241,7 +237,10 @@ export interface CachedCutout {
 }
 
 /** What the AI said about one material set, stored in image identities. */
+import { normalizeFacts } from './composition/material-facts';
+
 export interface CachedBinding {
+  facts?: Record<string, import('./composition/vision-binder').MaterialFacts>;
   /** Identity of the hero image, or '' when the answer named none. */
   hero: string;
   box: string | null;
@@ -386,7 +385,12 @@ export function parseComposeCacheState(raw: unknown): ComposeCacheState {
           if (trimmed && !skipped.includes(trimmed)) skipped.push(trimmed);
         }
       }
+      const facts=Object.fromEntries(Object.entries(isRecord(value.facts)?value.facts:{}).flatMap(([identity,raw])=>{
+        const info=normalizeFacts(raw);
+        return identity&&info?[[identity,info]]:[];
+      }));
       bindings[key] = {
+        ...(Object.keys(facts).length?{facts}:{}),
         hero,
         box,
         ...(Object.keys(slots).length > 0 ? { slots } : {}),
@@ -426,6 +430,7 @@ export interface ComposeCachePorts {
   putBlob(id: string, blob: Blob): Promise<void>;
   getBlob(id: string): Promise<Blob | null>;
   deleteBlob(id: string): Promise<void>;
+  clearCutoutCache?(): Promise<void>;
   now(): number;
 }
 
@@ -441,6 +446,7 @@ export function browserComposeCachePorts(): ComposeCachePorts {
     putBlob: (id, blob) => putBlob(id, blob).then(() => undefined),
     getBlob: (id) => getBlob(id),
     deleteBlob: (id) => deleteBlob(id),
+    clearCutoutCache: () => createCutoutCache().clear(),
     now: () => Date.now(),
   };
 }
@@ -599,6 +605,7 @@ export function createComposeCache(ports: ComposeCachePorts = browserComposeCach
         }
       }
       await write(EMPTY_COMPOSE_CACHE);
+      await ports.clearCutoutCache?.().catch(() => undefined);
       return removed;
     },
   };

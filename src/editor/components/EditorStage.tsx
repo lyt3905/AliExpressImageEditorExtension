@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Konva from 'konva';
+import { studioBitmap, studioImageSignature } from '../../services/studio-image';
 import { Image as KonvaImage, Layer, Rect, Stage, Text as KonvaText, Transformer } from 'react-konva';
 import {
   CANVAS_SIZE,
@@ -105,6 +106,7 @@ export interface EditorStageProps {
    */
   selectionIsExplicit: boolean;
   onSelect: (layerId: string | null) => void;
+  onEditStart?: () => void;
   onDragEnd: (layerId: string, x: number, y: number) => void;
   onTransformEnd: (layerId: string, patch: LayerPatch) => void;
   handleRef: React.MutableRefObject<EditorStageHandle | null>;
@@ -114,7 +116,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
   const {
     layers,
     background,
-    imageForLayer,
+    imageForLayer: sourceImageForLayer,
     watermark,
     watermarkImage,
     foregroundLayerId,
@@ -125,6 +127,23 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
     onTransformEnd,
     handleRef,
   } = props;
+
+  const processedImages = useRef(new Map<string, { source: HTMLImageElement; key: string; image: HTMLCanvasElement }>());
+  function imageForLayer(layer: ImageLayer) {
+    const source = sourceImageForLayer(layer);
+    const signature = studioImageSignature(layer);
+    if (!source || !signature) return source;
+    const key = signature + (layer.blurRadius ? `@${layer.scale}` : '');
+    const cached = processedImages.current.get(layer.id);
+    if (cached?.source === source && cached.key === key) return cached.image;
+    const image = studioBitmap(layer, source);
+    processedImages.current.set(layer.id, { source, key, image });
+    return image;
+  }
+  useEffect(() => {
+    const active = new Set(layers.map(layer => layer.id));
+    for (const id of processedImages.current.keys()) if (!active.has(id)) processedImages.current.delete(id);
+  }, [layers]);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
@@ -187,7 +206,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
     const sync = (
       key: string,
       node: Konva.Image | undefined,
-      image: HTMLImageElement | undefined,
+      image: HTMLImageElement | HTMLCanvasElement | undefined,
       wants: boolean,
       filter: string,
     ) => {
@@ -244,7 +263,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
       const spec = outlineSpecOf(effects);
       const image = imageForLayer(layer);
       if (!spec || !image) continue;
-      const key = outlineCacheKey(`${layer.blobId}|${layer.sourceWidth}x${layer.sourceHeight}`, spec);
+      const key = outlineCacheKey(`${layer.blobId}|${layer.sourceWidth}x${layer.sourceHeight}|${studioImageSignature(layer)}`, spec);
       wanted.add(key);
       if (cache.has(key)) continue;
       const built2 = buildOutlineBitmap(image, spec, OUTLINE_WORK_MAX);
@@ -252,7 +271,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
       cache.set(key, {
         canvas: built2.canvas,
         pad: built2.pad,
-        workScale: built2.scale,
+        workScale: built2.scale * layer.sourceWidth / image.width,
       });
       built = true;
     }
@@ -453,10 +472,11 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
   const watermarkItem: DrawItem = { watermark: true };
   const brandLayers = layers.filter((layer) => layer.kind === 'brand');
   const drawItems: DrawItem[] = [
-    ...layers.filter((layer) => layer.id !== foregroundLayerId && layer.kind !== 'brand'),
+    ...layers.filter((layer) => layer.id !== foregroundLayerId && layer.kind !== 'brand' && !(layer.kind === 'plate' && layer.canvasBorder)),
     ...(watermark && watermarkImage ? [watermarkItem] : []),
     ...layers.filter((layer) => layer.id === foregroundLayerId),
     ...brandLayers,
+    ...layers.filter(layer => layer.kind === 'plate' && layer.canvasBorder),
   ];
 
   return (
@@ -467,6 +487,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
         height={stageSize}
         onMouseDown={handleStageMouseDown}
         onTouchStart={handleStageMouseDown}
+        onDragStart={props.onEditStart}
       >
         <Layer scaleX={previewScale} scaleY={previewScale}>
           {/* Switched on only while exporting: the export is always white-background. */}
@@ -664,6 +685,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
                   key={layer.id}
                   id={layer.id}
                   name={PLATE_NAME}
+                  listening={!layer.canvasBorder}
                   x={layer.x}
                   y={layer.y}
                   width={layer.width}
@@ -673,6 +695,8 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
                   offsetY={layer.height / 2}
                   fill={layer.fill}
                   cornerRadius={layer.cornerRadius}
+                  stroke={layer.stroke}
+                  strokeWidth={layer.strokeWidth}
                   scaleX={axisScale(layer, 'x')}
                   scaleY={axisScale(layer, 'y')}
                   rotation={layer.rotation}
@@ -725,7 +749,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
               outlineSpec
                 ? outlineCacheRef.current.get(
                     outlineCacheKey(
-                      `${layer.blobId}|${layer.sourceWidth}x${layer.sourceHeight}`,
+                      `${layer.blobId}|${layer.sourceWidth}x${layer.sourceHeight}|${studioImageSignature(layer)}`,
                       outlineSpec,
                     ),
                   )
@@ -778,6 +802,8 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
                   <KonvaImage
                     ref={(node) => registerPicture(`glow:${layer.id}`, node)}
                     image={image}
+                    width={layer.sourceWidth}
+                    height={layer.sourceHeight}
                     x={layer.x}
                     y={layer.y}
                     offsetX={layer.sourceWidth / 2}
@@ -802,6 +828,8 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
                   ref={(node) => registerPicture(layer.id, node)}
                   id={layer.id}
                   image={image}
+                  width={layer.sourceWidth}
+                  height={layer.sourceHeight}
                   x={layer.x}
                   y={layer.y}
                   offsetX={layer.sourceWidth / 2}
@@ -889,6 +917,7 @@ export function EditorStage(props: EditorStageProps): JSX.Element {
           })}
 
           <Transformer
+            onTransformStart={props.onEditStart}
             ref={transformerRef}
             rotateEnabled
             keepRatio

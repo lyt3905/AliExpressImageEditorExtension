@@ -12,9 +12,10 @@
 
 import { ONLY_KITS_TEXT, TEXT_LAYER_DEFAULTS } from '../../shared/constants';
 import type { EditorLayer, ImageLayer, PlateLayer, TextLayer } from '../../shared/types';
-import type { CompositionPlan } from '../../services/composition/planner';
-import type { MeasureText } from '../../services/composition/text-fit';
-import { createLayerId, createOnlyKitsTextLayer, createPlateLayer } from './editor-reducer';
+import { buildText, type CompositionPlan } from '../../services/composition/planner';
+import type { LayoutTemplate } from '../../services/composition/types';
+import { singleLineValue, type MeasureText } from '../../services/composition/text-fit';
+import { createLayerId, createOnlyKitsTextLayer, createPlateLayer, createProductCodeTextLayer } from './editor-reducer';
 
 function toImageLayer(image: CompositionPlan['images'][number]): ImageLayer {
   return {
@@ -22,8 +23,12 @@ function toImageLayer(image: CompositionPlan['images'][number]): ImageLayer {
     kind: image.kind,
     materialId: image.materialId,
     blobId: image.blobId,
-    sourceWidth: image.sourceWidth,
-    sourceHeight: image.sourceHeight,
+    sourceWidth: image.sourceWidth * (image.stretch?.x ?? 1),
+    sourceHeight: image.sourceHeight * (image.stretch?.y ?? 1),
+    ...(image.crop ? { crop: image.crop } : {}),
+    ...(image.stretch ? { stretch: image.stretch } : {}),
+    ...(image.blurRadius ? { blurRadius: image.blurRadius } : {}),
+    ...(image.sceneLighting ? { sceneLighting: true } : {}),
     // The plan already carries centre coordinates (`toLayerPlacement` folded the
     // alpha-trim offset in), which is exactly the layer model's convention.
     x: image.x,
@@ -68,12 +73,24 @@ function toTextLayer(text: CompositionPlan['texts'][number]): TextLayer {
   };
 }
 
+/** With no available model field, add the editable product code independently of any layout. */
+export function templateCodeLayer(code: string, measure: MeasureText, template: LayoutTemplate | null): TextLayer {
+  const zone = template?.textZones.find(field => field.role === 'model_code');
+  if (!template || !zone) return createProductCodeTextLayer(code);
+  const {text} = buildText(zone, code, measure, template.publicSingleLineText);
+  if (!text) throw Error('无法生成型号文字');
+  return toTextLayer(text);
+}
+
 function toPlateLayer(plate: CompositionPlan['plates'][number]): PlateLayer {
   return createPlateLayer({
     width: plate.width,
     height: plate.height,
     fill: plate.fill,
+    canvasBorder: plate.canvasBorder,
     cornerRadius: plate.cornerRadius,
+    stroke: plate.stroke,
+    strokeWidth: plate.strokeWidth,
     x: plate.x,
     y: plate.y,
     scale: 1,
@@ -128,16 +145,14 @@ export function carriedLayers(
   measure?: MeasureText,
 ): EditorLayer[] {
   const code = (productCode ?? '').trim();
-  const planHasCode = code !== '' && plan.texts.some((text) => text.text.trim() === code);
+  const plannedCode = code ? plan.texts.find(text => text.text.trim() === code ||
+    (text.role === 'model_code' && text.text === singleLineValue(code))) : undefined;
   const planHasOnlyKits = plan.texts.some((text) => text.text.trim() === ONLY_KITS_TEXT);
   const logos = existing.filter((layer) => layer.kind === 'brand');
   const codeLayers =
-    code === '' || planHasCode
+    code === '' || plannedCode
       ? []
-      : existing.filter((layer) => layer.kind === 'text' && layer.text.trim() === code);
-  const plannedCode = planHasCode
-    ? plan.texts.find((text) => text.text.trim() === code)
-    : undefined;
+      : existing.filter((layer) => layer.kind === 'text' && singleLineValue(layer.text) === singleLineValue(code));
   const plannedCodeLayer = plannedCode ? toTextLayer(plannedCode) : undefined;
   const onlyKitsLayers = planHasOnlyKits
     ? []

@@ -8,7 +8,7 @@ import { DEFAULT_DOCUMENT_BACKGROUND } from '../../src/shared/constants';
 import type { EditorDocument } from '../../src/shared/types';
 
 /**
- * 画布背景是**文档属性**（10.23.0）：海报模板铺的是 `#171719`，白底模板仍是白色。
+ * 画布背景是**文档属性**（10.23.0），旧海报保存的 `#171719` 仍须正确恢复。
  *
  * 这一组只测"值怎么写进文档、写坏了怎么办" —— 它必须有确定的兜底，因为存进
  * `chrome.storage` 再读回来时，任何一次手工改动都可能留下 `rgb(...)`、大写、

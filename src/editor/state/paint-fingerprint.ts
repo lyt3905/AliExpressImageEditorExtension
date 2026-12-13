@@ -14,6 +14,7 @@ import type { EditorLayer, WatermarkLayer } from '../../shared/types';
 import { DEFAULT_DOCUMENT_BACKGROUND } from '../../shared/constants';
 import { normalizeBackgroundColor } from '../../services/document-background';
 import { imageRenderSignature } from '../../services/image-effects';
+import { studioImageSignature } from '../../services/studio-image';
 
 /** 一位数就够用的小数往返，避免 0.30000000000000004 这类噪声进键。 */
 function round(value: number | undefined, digits = 3): string {
@@ -54,7 +55,8 @@ function picturePart(
   const kind = layer.kind;
   const effects =
     layer.kind === 'text' || layer.kind === 'plate' ? '' : imageRenderSignature(layer.effects);
-  return `pic:${kind}:${identity}@${geometryOf(layer)}#${effects}`;
+  const studio = layer.kind === 'text' || layer.kind === 'plate' ? '' : studioImageSignature(layer);
+  return `pic:${kind}:${identity}@${geometryOf(layer)}#${effects}${studio}`;
 }
 
 function textPart(layer: Extract<EditorLayer, { kind: 'text' }>): string {
@@ -79,11 +81,12 @@ function textPart(layer: Extract<EditorLayer, { kind: 'text' }>): string {
 
 function platePart(layer: Extract<EditorLayer, { kind: 'plate' }>): string {
   return [
-    'plate:',
+    layer.canvasBorder ? 'canvas-border:' : 'plate:',
     layer.fill,
     `@${geometryOf(layer)}`,
     `w${round(layer.width, 2)}x${round(layer.height, 2)}`,
     `r${round(layer.cornerRadius, 2)}`,
+    ...(layer.stroke && layer.strokeWidth ? [layer.stroke, round(layer.strokeWidth, 2)] : []),
   ].join('|');
 }
 

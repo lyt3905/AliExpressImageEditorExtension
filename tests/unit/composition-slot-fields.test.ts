@@ -205,7 +205,8 @@ describe('slot fields — emit', () => {
       supports: [{ slotId: 'detail_inset', material: DETAIL }],
     });
     const layers = planToLayers(plan) as ImageLayer[];
-    const heroLayer = layers.find((layer) => layer.materialId === HERO.materialId)!;
+    // The lower backdrop may now reuse the same source as the editable hero.
+    const heroLayer = [...layers].reverse().find((layer) => layer.materialId === HERO.materialId)!;
     expect(heroLayer.effects?.outlineWidth).toBe(4);
     expect(heroLayer.effects?.outlineColor).toBe('#ff2638');
   });

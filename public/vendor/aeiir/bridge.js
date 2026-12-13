@@ -550,6 +550,7 @@
 
     var clickMethods;
     try {
+      if (opts.beforeClick) opts.beforeClick();
       clickMethods = clickElement(found.value, win);
     } catch (err) {
       recorder.fail('DELETE_IMAGE', 'DELETE_CLICK_FAILED',
@@ -577,10 +578,17 @@
         var now = surveySlots(doc);
         latest = { before: before, after: now };
         // 占用数少了才算删掉：真机上后面的图会前移，按「第 0 槽变空」判会永远不成立。
-        return now.filled < before.filled ? { done: true, value: latest, snapshot: latest } : { snapshot: latest };
+        var countDropped = now.filled === before.filled - 1;
+        var orderSettled = !opts.survivorsMatch || opts.survivorsMatch();
+        return countDropped && orderSettled ? { done: true, value: latest, snapshot: latest } : { snapshot: latest };
       }
     });
     if (!gone.ok) {
+      if (opts.survivorsMatch && latest.after.filled === before.filled - 1) {
+        recorder.fail('WAIT_IMAGE_REMOVED', 'GALLERY_ORDER_UNCONFIRMED',
+          '已减少一个图位，但原有其余图片的身份或顺序尚未核实；请保留页面，勿重复删图', latest);
+        return { ok: false, failure: recorder.failure() };
+      }
       recorder.fail('WAIT_IMAGE_REMOVED', 'DELETE_TIMEOUT',
         '点了删除图标，但第 1 张图没有从图片区消失（已占用 ' + before.filled + ' → ' + latest.after.filled +
           '）。页面上可能弹了二次确认框，本流程不会自己去点确认，已停止；请手动确认后再回填',
@@ -783,6 +791,10 @@
       return uploadLocator.findOpenPanelScopes(doc, win).elements[0] || null;
     }
 
+    function alreadyApplied() {
+      return { skipped: true, clicked: false, found: false, galleryApplied: true, text: null };
+    }
+    if (options.galleryApplied && options.galleryApplied()) return Promise.resolve(alreadyApplied());
     if (options.click === false) {
       recorder.notice('CONFIRM_UPLOAD', '已按设置跳过「确认上传」', { skipped: true });
       return Promise.resolve({ skipped: true, clicked: false, found: false, panelClosed: false, text: null });
@@ -813,9 +825,22 @@
         pollInterval: 500,
         observeTarget: doc,
         check: function () {
+          if (options.galleryApplied && options.galleryApplied()) {
+            return { done: true, value: { reason: 'gallery-applied' } };
+          }
           // 一次把「捕获到的弹层 + 所有看得见的上传面板」都试一遍，取最好的结果。
           // 只在一个作用域里找会漏：底部按钮不在「含 input 的最紧祖先」里，
           // 而弹层又可能被 React 换掉。
+          var receipt = options.receipt && options.receipt();
+          if (receipt && receipt.state === 'invalid') return {abort:true,status:receipt.reason};
+          if (receipt && receipt.state === 'pending') return {done:false};
+          if (receipt && receipt.state === 'ready') {
+            if (receipt.button) {
+              found = {element:receipt.button, text:receipt.button.textContent.trim(), scopeSource:'product-upload-receipt'};
+              return {done:true, value:{text:found.text}};
+            }
+            return {done:false};
+          }
           var probe = uploadLocator.findConfirmUploadCandidate(doc, win, { capturedScope: capturedScope });
 
           // 进度只认「找到按钮的那个面板」里的。扫整个文档会把页面别处常驻的进度条
@@ -865,16 +890,16 @@
             disabledStalledMs: stalledSince ? Date.now() - stalledSince : 0
           };
 
-          if (probe && probe.ok) {
+          if (probe && probe.ok && (!options.legacyFileBound || options.legacyFileBound(probe.element))) {
             found = probe;
             return { done: true, value: { text: probe.text }, snapshot: { ready: true, text: probe.text } };
           }
-          if (!isPanelOpen()) {
+          if (!options.workflow && !isPanelOpen()) {
             return { done: true, value: { reason: 'panel-gone' }, snapshot: { ready: false, reason: 'panel-gone' } };
           }
           // 「一直没找到」不是「还在传」：搜错了作用域再等也不会出现，
           // 提前收工并如实上报，别让用户盯着面板干等满 25 秒。
-          if (notFoundSince && Date.now() - notFoundSince >= CONFIRM_NOT_FOUND_GIVE_UP_MS) {
+          if (!options.workflow && notFoundSince && Date.now() - notFoundSince >= CONFIRM_NOT_FOUND_GIVE_UP_MS) {
             return {
               done: true,
               value: { reason: 'button-not-found' },
@@ -885,11 +910,15 @@
         }
       })
       .then(function (waited) {
+        if (options.workflow && waited.aborted) {
+          return {skipped:false,clicked:false,found:false,error:waited.status};
+        }
+        if (waited.value && waited.value.reason === 'gallery-applied') return alreadyApplied();
         var panelGone = !!(waited.value && waited.value.reason === 'panel-gone');
 
         // 超时退出时再补一次整页扫描（按钮可能就在这次轮询和上一次之间出现）：
         // 同样只在页面上最多一个上传面板时才采信。
-        if (!found && !panelGone) {
+        if (!found && !panelGone && !(options.receipt && options.receipt().state !== 'absent')) {
           if (uploadLocator.findOpenPanelScopes(doc, win).markedCount <= 1) {
             var fallback = uploadLocator.findConfirmUploadButton(doc, win, (doc && doc.body) || doc);
             if (fallback.ok) {
@@ -942,6 +971,9 @@
       var list = attempts || [];
       var clickMethods = [];
       try {
+        if (options.beforeClick && !options.beforeClick(target.element)) {
+          return Promise.resolve({ skipped: true, clicked: false, found: true, text: target.text });
+        }
         clickMethods = clickElement(target.element, win);
       } catch (err) {
         recorder.notice('CONFIRM_UPLOAD', '「确认上传」按钮点击失败：' + (err && err.message ? err.message : String(err)), {
@@ -961,6 +993,9 @@
           throttleMs: 40,
           observeTarget: doc,
           check: function () {
+            if (options.galleryApplied && options.galleryApplied()) {
+              return {done:true, value:{reason:'gallery-applied'}};
+            }
             if (!isPanelOpen()) {
               return { done: true, value: { reason: 'panel-gone' }, snapshot: { panelOpen: false } };
             }
@@ -977,7 +1012,7 @@
             clickTargetStillConnected: target.element.isConnected !== false
           });
 
-          if (!closed.ok && list.length < MAX_CONFIRM_CLICK_ATTEMPTS && target.element.isConnected === false) {
+          if (!options.workflow && !closed.ok && list.length < MAX_CONFIRM_CLICK_ATTEMPTS && target.element.isConnected === false) {
             var again = uploadLocator.findConfirmUploadCandidate(doc, win, { capturedScope: capturedScope });
             if (again.ok) {
               return clickUntilClosed(again, waitedMs, list);
@@ -1037,6 +1072,56 @@
     var openPanel = payload.openPanel !== false;
     var removedImage = null;
 
+    var workflow = payload.workflow;
+    var expected = workflow && workflow.before;
+    var continuation = !!workflow && !openPanel;
+    var productDocument = doc;
+    function activeLease() {
+      var lease = productDocument.aieeUploadLease;
+      if (!lease || lease.id !== workflow.leaseId || lease.used) throw Error('上传面板与当前回填会话不一致');
+      return lease;
+    }
+    function gallery() {
+      if (!workflow) return [];
+      var address = new URL(productDocument.location.href);
+      function visibleMatch(selector) {
+        return Array.prototype.some.call(productDocument.querySelectorAll(selector), function (node) {
+          return node.getClientRects().length && productDocument.defaultView.getComputedStyle(node).visibility !== 'hidden';
+        });
+      }
+      if (/login|passport/i.test(address.hostname) || /login|signin/i.test(address.pathname) ||
+          visibleMatch('iframe[src*="/login"],input[type=password]')) throw Error('登录已失效，请完成登录');
+      if (visibleMatch('iframe[src*="captcha"],[id*=captcha],[class*=captcha]')) throw Error('页面要求人机验证');
+      if (address.origin !== 'https://csp.aliexpress.com' ||
+          address.pathname !== '/ait/cn_pop/item_product/product_publish' ||
+          address.searchParams.get('productId') !== workflow.productId ||
+          address.searchParams.get('channelId') !== workflow.channelId ||
+          productDocument.querySelectorAll(SLOT_ROOT_SELECTOR).length !== 1) throw Error('商品、店铺或图片区已变化');
+      return slotsWithin(imageAreaOf(productDocument)).filter(isFilledSlot).map(imageUrlOf);
+    }
+    // Only hash-addressed AliExpress assets have interchangeable CDN renditions.
+    function assetKey(raw) {
+      var match = /^https?:\/\/(?:[a-z0-9-]+\.)*(?:alicdn\.com|aliexpress-media\.com)\/kf\/(S[a-zA-Z0-9]{25,}\.(?:png|jpe?g|webp|avif))(?=[_?!#]|$)/i.exec(raw);
+      return match ? '/kf/' + match[1] : raw;
+    }
+    function sameImages(left, right) {
+      return left.length === right.length && left.every(function (url, i) { return assetKey(url) === assetKey(right[i]); });
+    }
+    function isNovel(url) {
+      return !workflow.before.some(function (old) { return assetKey(url) === assetKey(old); });
+    }
+    function galleryApplied() {
+      if (receipt && receipt().state === 'invalid') return false;
+      var images = gallery();
+      var novel = images.filter(isNovel);
+      return novel.length === 1 && /^https?:/.test(novel[0]) &&
+        sameImages(images.filter(function (url) { return !isNovel(url); }), expected);
+    }
+    function checkExpected() {
+      if (workflow && (expected.some(function (url) { return !url; }) || !sameImages(gallery(), expected))) {
+        throw Error('商品图位与任务记录不一致，请人工核实');
+      }
+    }
     function finish(extra) {
       return buildResult(
         Object.assign(
@@ -1053,9 +1138,22 @@
       // ---------- 0. 可选：先删掉第 1 张旧图，腾出空位 ----------
       // 放在开面板之前：删除图标在商品页上（不需要面板），而删除会让图片区重排，
       // 空槽位的上传按钮也会跟着换位置 —— 先删再选槽位才选得准。
-      if (payload.removeFirstImage === true) {
+      if (continuation) {
+        if (win !== win.top && (win.parent !== win.top || !win.frameElement || !win.frameElement.getClientRects().length ||
+            win.frameElement.ownerDocument !== win.top.document)) throw Error('无法核对上传面板所属文档');
+        productDocument = win.top.document;
+        expected = activeLease().expected;
+      }
+      checkExpected();
+      var full = workflow && expected.length === slotsWithin(imageAreaOf(doc)).length;
+      if (workflow && !continuation && (uploadLocator.findOpenPanelScopes(doc, win).markedCount || (full && !payload.removeFirstImage))) {
+        throw Error('请核实已有上传面板或已满的商品图位');
+      }
+      if (payload.removeFirstImage === true && (!workflow || full)) {
         var removal = await removeFirstImage(doc, win, {
           recorder: recorder,
+          beforeClick: checkExpected,
+          survivorsMatch: workflow ? function () { return sameImages(gallery(), expected.slice(1)); } : null,
           timeout: payload.deleteTimeout
         });
         if (!removal.ok) {
@@ -1063,12 +1161,25 @@
           return finish({ stage: removeFailure.stage, code: removeFailure.code, message: removeFailure.message });
         }
         removedImage = removal.removed;
+        if (workflow && removedImage) { root.aieeDeletedFirst = workflow; expected = expected.slice(1); }
       }
 
       // ---------- 1. 打开上传面板 ----------
       if (openPanel) {
         var survey = uploadLocator.findVisibleUploadButtons(doc, win);
         var choice = chooseUploadButton(survey);
+        if (workflow && !choice) {
+          await domWait.waitFor({
+            doc: doc, win: win, stage: 'OPEN_PANEL', description: '等待空图位的上传入口',
+            timeout: payload.panelTimeout || DEFAULT_PANEL_TIMEOUT, pollInterval: 120, observeTarget: doc,
+            check: function () {
+              checkExpected();
+              survey = uploadLocator.findVisibleUploadButtons(doc, win);
+              choice = chooseUploadButton(survey);
+              return { done: !!choice };
+            }
+          });
+        }
         // 面板可能已经开着 —— 用户按上一次的提示手动打开了，或上一次尝试留下的。
         // 这种情况页面同样可能一个可见按钮都没有，但流程完全可以继续：第 2 步要的
         // 正是这个拖拽区。不认这种情况，我们给的「请手动打开面板」就是死循环指引：
@@ -1081,7 +1192,7 @@
         var openModal = openZone && openZone.ok
           ? uploadLocator.findModalScope(doc, openZone.element, win)
           : null;
-        var reuseOpenPanel = !!(openModal && openModal.element);
+        var reuseOpenPanel = !workflow && !!(openModal && openModal.element);
 
         if (!choice && !reuseOpenPanel) {
           var slots = surveySlots(doc);
@@ -1119,6 +1230,8 @@
         } else {
           var clickMethods;
           try {
+            checkExpected();
+            if (workflow) productDocument.aieeUploadLease = { id: workflow.leaseId, expected: expected, used: false };
             clickMethods = clickElement(choice.item.element, win);
           } catch (err) {
             recorder.fail('OPEN_PANEL', 'UPLOAD_BUTTON_CLICK_FAILED', err && err.message ? err.message : String(err), {
@@ -1187,6 +1300,12 @@
       // ---------- 4. 注入文件 ----------
       // 预览基线必须在注入之前取：部分页面在 change / drop 里同步渲染缩略图，
       // 晚取会把新增的那张算进基线，导致漏判。
+      checkExpected();
+      if (workflow) {
+        if (continuation && (doc.querySelectorAll('.material-center-upload-drag').length !== 1 ||
+            !dropZone.element.matches('.material-center-upload-drag'))) throw Error('上传区域不明确');
+        activeLease().used = true;
+      }
       var previewBaseline = fileInjector.countPreviews(doc);
       var injected =
         strategy === 'drop-zone'
@@ -1212,15 +1331,23 @@
       );
 
       // ---------- 5. 等待上传结果 ----------
+      var receipt = workflow ? function () {
+        return uploadLocator.productUploadReceipt(doc, win, payload.fileMeta.name);
+      } : null;
       var upload = await fileInjector.waitForUploadResult({
         doc: doc,
         win: win,
         baseline: previewBaseline,
+        receipt: receipt,
+        galleryApplied: workflow ? galleryApplied : null,
         timeout: payload.uploadTimeout > 0 ? payload.uploadTimeout : DEFAULT_UPLOAD_TIMEOUT,
         // 300ms 的默认粒度对「1 秒就传完」的图太粗：最坏要白等 300ms 才进入确认阶段。
         pollInterval: 80,
         throttleMs: 40
       });
+      if (workflow && upload.diagnostics.rejection) {
+        return finish({stage:'WAIT_UPLOAD',code:'UPLOAD_RECEIPT_REJECTED',message:upload.diagnostics.rejection});
+      }
       if (upload.confirmed) {
         recorder.ok('WAIT_UPLOAD', '已观察到上传完成信号（判据：' + (upload.diagnostics.criteria || '-') + '）', upload.diagnostics);
       } else if (strategy === 'drop-zone') {
@@ -1233,6 +1360,14 @@
         recorder.notice('WAIT_UPLOAD', '文件已注入并触发事件，但未观察到上传完成信号', upload.diagnostics);
       }
 
+      // Older layouts carry the original file input through confirmation.
+      function legacyFileBound(button) {
+        var scope = modalScope || panelScope;
+        var field = inputReport.ok && inputReport.element;
+        return upload.confirmed && scope && scope.isConnected && scope.contains(button) && field && scope.contains(field) &&
+          field.files && field.files.length === 1 && field.files[0].name === payload.fileMeta.name &&
+          scope.querySelectorAll('.material-center-upload-list-item,.ant-upload-list-item').length <= 1;
+      }
       // ---------- 6. 确认上传 ----------
       var confirm = await confirmUploadIfNeeded({
         doc: doc,
@@ -1240,11 +1375,49 @@
         recorder: recorder,
         buttonScope: modalScope || panelScope,
         isPanelOpen: makePanelProbe(dropZone.element, modalScope, doc, win),
+        workflow: !!workflow,
+        receipt: receipt,
+        legacyFileBound: workflow ? legacyFileBound : null,
+        galleryApplied: workflow ? galleryApplied : null,
+        beforeClick: workflow ? function (button) {
+          var images = gallery();
+          if (images.some(isNovel)) return false;
+          checkExpected();
+          var proof = receipt();
+          if (proof.state === 'ready') {
+            if (proof.button === button) return true;
+          } else if (proof.state === 'absent') {
+            if (legacyFileBound(button)) return true;
+          }
+          throw Error(proof.reason || '未能核实唯一的本次上传文件与确认按钮');
+        } : null,
         click: payload.confirmUploadClick,
         timeout: payload.confirmTimeout
       });
 
-      var confirmed = !!upload.confirmed && (confirm.clicked || confirm.panelGone || confirm.skipped);
+      if (confirm.error) return finish({stage:'CONFIRM_UPLOAD',code:'UPLOAD_RECEIPT_REJECTED',message:confirm.error});
+      var confirmed = !!confirm.galleryApplied || (!!upload.confirmed && (confirm.clicked || confirm.panelGone || confirm.skipped));
+      if (workflow) {
+        confirmed = galleryApplied();
+        if (!confirmed && (confirm.clicked || (upload.confirmed && confirm.panelGone))) {
+          var applied = await domWait.waitFor({
+            doc: productDocument, win: productDocument.defaultView, stage: 'VERIFY_GALLERY',
+            description: '核实商品图库有且只有本次新增图片', observeTarget: productDocument,
+            timeout: payload.confirmTimeout || DEFAULT_CONFIRM_TIMEOUT, pollInterval: 120,
+            check: function () { return {done:galleryApplied()}; }
+          });
+          confirmed = applied.ok;
+        }
+        if (confirmed) {
+          recorder.stages.forEach(function (entry) {
+            if (entry.status === 'notice' && (entry.stage === 'WAIT_UPLOAD' || entry.stage === 'CONFIRM_UPLOAD')) {
+              entry.status = 'ok';
+              entry.message += '；随后已在商品图库核实本次新增图片';
+            }
+          });
+          recorder.ok('VERIFY_GALLERY','已核实本次新增图片和保留的原图');
+        }
+      }
       return finish({
         ok: true,
         status: confirmed ? 'success' : 'unconfirmed',

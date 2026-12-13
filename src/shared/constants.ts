@@ -102,7 +102,7 @@ export const AUTO_COMPOSE_GIVE_UP_MS = 150_000;
 export const INSERT_MAX_SIDE = 480;
 
 /** Default server base URL (overridable from the Options page). */
-export const DEFAULT_SERVER_URL = 'https://39.107.244.239';
+export const DEFAULT_SERVER_URL = 'http://127.0.0.1:18080';
 
 // ---------------------------------------------------------------- vision
 
@@ -176,6 +176,9 @@ export const STORAGE_KEYS = {
   settings: 'aiee:settings',
   sessionPrefix: 'aiee:session:',
   credentials: 'aiee:credentials',
+  coverTemplatesSignedOut: 'aiee:cover-templates-signed-out',
+  managedCoverCatalogPrefix: 'aiee:managed-cover-catalog:',
+  reviewCoverCandidates: 'aiee:review-cover-candidates',
   watermarks: 'aiee:watermarks',
   /** Last used text style, so a new text layer starts where the last one ended. */
   textDefaults: 'aiee:text-defaults',

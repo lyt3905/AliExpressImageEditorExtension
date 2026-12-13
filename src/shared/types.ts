@@ -199,6 +199,11 @@ export interface ImageEffects {
 
 /** A picture on the canvas: an original scan, a cutout result, or a brand logo. */
 export interface ImageLayer extends BaseLayer, ImagePayload {
+  /** Source-image crop in original pixels. Display dimensions include template stretch. */
+  crop?: { x: number; y: number; width: number; height: number };
+  stretch?: { x: number; y: number };
+  blurRadius?: number;
+  sceneLighting?: true;
   kind: 'original' | 'cutout' | 'brand';
   scale: number;
   /** Effects applied to this picture only; absent = `DEFAULT_IMAGE_EFFECTS`. */
@@ -266,6 +271,9 @@ export interface WatermarkLayer extends BaseLayer, ImagePayload {
  * material and no image, which is why it must never reach `imageForLayer`.
  */
 export interface PlateLayer extends BaseLayer {
+  canvasBorder?: true;
+  stroke?: string;
+  strokeWidth?: number;
   kind: 'plate';
   /** Logical px before `scale`. */
   width: number;
@@ -316,6 +324,7 @@ export interface LayerPatch {
 }
 
 export interface EditorDocument {
+  postProcessing?: import('../services/studio-pixels').PostProcessing;
   layers: EditorLayer[];
   /**
    * Canvas background colour (`#rrggbb`). Absent = white, which is what every
@@ -452,6 +461,8 @@ export type PageFillMode = 'append' | 'replace-first';
 /** Editor -> service worker. */
 export interface PageFillInput {
   sessionId: string;
+  /** A user click in a workflow canvas after taking over. */
+  manualFill?: boolean;
   /** 800x800 PNG as a data URL, same shape as `ExportInput`. */
   dataUrl: string;
   filename: string;
@@ -491,6 +502,7 @@ export interface PageFillStageRecord {
  * close it.
  */
 export interface PageFillRequest {
+  workflow?: { productId: string; channelId: string; before: string[]; documentId?: string; leaseId?: string };
   dataUrl: string;
   fileMeta: { name: string; type: string; size: number };
   openPanel: boolean;

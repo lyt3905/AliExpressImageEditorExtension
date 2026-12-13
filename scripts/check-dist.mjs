@@ -83,7 +83,7 @@ for (const [size, file] of Object.entries(manifest.icons ?? {})) {
 // ---- extension pages: local asset references must resolve ----
 // `editor/index.html` is not listed in the manifest; the service worker opens it
 // via chrome.runtime.getURL('editor/index.html?session=…').
-const pages = [manifest.options_page, 'editor/index.html'].filter(Boolean);
+const pages = [manifest.options_page, 'editor/index.html', 'workflow/index.html'].filter(Boolean);
 
 for (const page of pages) {
   const absolute = join(distDir, page);

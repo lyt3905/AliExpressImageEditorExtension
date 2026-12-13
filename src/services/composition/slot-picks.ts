@@ -56,7 +56,7 @@ export function pickableSlots(template: LayoutTemplate): SlotPickOption[] {
     return index === -1 ? zIndex : index;
   };
   return template.slots
-    .filter((slot) => slot.role === 'hero' || slot.role === 'box' || slot.closeup !== undefined)
+    .filter((slot) => template.studio ? !template.studio.slots.find(s => s.id === slot.id)?.reuse_asset_from_slot : slot.role === 'hero' || slot.role === 'box' || slot.closeup !== undefined)
     .sort((left, right) => rank(left.id, left.zIndex) - rank(right.id, right.zIndex))
     .map((slot) => ({
       slotId: slot.id,

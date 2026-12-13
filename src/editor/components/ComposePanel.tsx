@@ -5,16 +5,24 @@ import { DOCUMENT_BACKGROUND_PRESETS } from '../../shared/constants';
 export interface ComposeTemplateOption {
   key: string;
   id: string;
-  /** 中文名（`TEMPLATE_TITLES`，按 id 记）；下拉框里显示的就是它。 */
+  /** 工作台或独立模式内置目录提供的显示名称。 */
   title: string;
   version: string;
   status: string;
+  private?: boolean;
+  unavailable?: string;
 }
 
 export interface ComposePanelProps {
   templates: ComposeTemplateOption[];
   templateKey: string;
   onTemplateChange: (key: string) => void;
+  onRefreshTemplates?: () => void;
+  templateSyncError?: string | null;
+  templateLocked?: boolean;
+  allowTemplateChangeWhileBusy?: boolean;
+  aiGeometry: boolean;
+  onAiGeometryChange: (enabled: boolean) => void;
   /** 画布背景色（文档属性，`#rrggbb`）。 */
   background: string;
   onBackgroundChange: (color: string) => void;
@@ -63,6 +71,12 @@ export function ComposePanel({
   templates,
   templateKey,
   onTemplateChange,
+  onRefreshTemplates,
+  templateSyncError,
+  templateLocked,
+  allowTemplateChangeWhileBusy,
+  aiGeometry,
+  onAiGeometryChange,
   background,
   onBackgroundChange,
   cutouts,
@@ -82,13 +96,8 @@ export function ComposePanel({
   onDownloadCached,
   onClearCache,
 }: ComposePanelProps): JSX.Element {
-  /*
-    「有没有已抠素材」是唯一的门槛：主体是谁由 AI 认，认不出来才回落到下拉框里
-    手动选的那个。所以这里不再要求先有 heroId —— 那会让刚打开面板的人看到一个
-    灰掉的按钮，而其实他什么都不缺。
-  */
-  const ready = cutouts.length > 0;
   const active = templates.find((template) => template.key === templateKey);
+  const ready = cutouts.length > 0 && active && !active.unavailable;
   const pickedCount = pickSlots.filter((slot) => (slotPicks[slot.slotId] ?? '') !== '').length;
 
   return (
@@ -116,19 +125,30 @@ export function ComposePanel({
               className="compose-select"
               value={templateKey}
               onChange={(event) => onTemplateChange(event.target.value)}
-              disabled={busy}
+              disabled={!templates.length || templateLocked || (busy && !allowTemplateChangeWhileBusy)}
             >
+              {!active && <option value="" disabled>{templates.length ? '请选择模板' : '暂无可用模板'}</option>}
               {templates.map((template) => (
-                <option key={template.key} value={template.key} title={template.id}>
-                  {template.title} · v{template.version}
+                <option key={template.key} value={template.key} disabled={Boolean(template.unavailable)}
+                  title={template.unavailable || template.id}>
+                  {template.private ? '我的 · ' : ''}{template.title} · v{template.version}
                   {template.status === 'draft' ? '（草稿）' : ''}
+                  {template.unavailable ? '（不兼容）' : ''}
                 </option>
               ))}
             </select>
           </label>
+          {onRefreshTemplates && <button type="button" className="compose-relink" disabled={busy}
+            onClick={onRefreshTemplates}>刷新模板</button>}
+          {templateSyncError && <p className="compose-note" role="status">模板同步失败：{templateSyncError}</p>}
+          <label className="compose-field" title="生成前，让 AI 根据素材调整模板允许移动的图位和大小">
+            <input type="checkbox" checked={aiGeometry} disabled={busy}
+              onChange={event => onAiGeometryChange(event.target.checked)} />
+            AI 微调布局
+          </label>
 
           {/*
-            画布背景（10.23.0）：海报模板铺近黑底，白底模板保持 #FFFFFF。
+            画布背景：发光海报默认淡灰，白底模板保持 #FFFFFF。
 
             放在模板下面而不是"图片效果"里，是因为它属于**这张画布**而不是某一层：
             改它是一次可撤销的文档改动，跟着成品缓存键一起变。
@@ -175,12 +195,11 @@ export function ComposePanel({
           {pickSlots.length > 0 && cutouts.length > 0 ? (
             <details className="compose-fold compose-fold--picks">
               <summary>
-                素材分配（手工指定）
+                素材分配
                 {pickedCount > 0 ? `：已指定 ${pickedCount} 个图位` : ''}
               </summary>
               <p className="compose-note">
-                默认「自动」= 由 AI 决定哪张图放哪个图位。改成具体素材会立刻按模板重排一次
-                （不重新问 AI，Ctrl+Z 可整体撤销）；点「自动」恢复交还给 AI。
+                更换素材会立即重排，可用 Ctrl+Z 撤销。
               </p>
               {pickSlots.map((slot) => (
                 <label key={slot.slotId} className="compose-field compose-field--pick">
@@ -228,7 +247,7 @@ export function ComposePanel({
             title={
               ready
                 ? '先用 AI 认出主体与包装盒，再按模板排版并替换当前画布（可撤销）'
-                : '需要至少一张已抠素材'
+                : !active ? '请先选择可用模板' : '需要至少一张已抠素材'
             }
           >
             {busy ? (visionBusy ? '正在识别素材角色…' : '正在排版…') : '生成主图'}
@@ -239,7 +258,7 @@ export function ComposePanel({
               type="button"
               className="compose-relink"
               onClick={onRegenerate}
-              disabled={busy}
+              disabled={busy || !ready}
               title="这次会忽略缓存，真的再问一次 AI"
             >
               重新识别素材角色
@@ -287,10 +306,6 @@ export function ComposePanel({
                 </div>
               ) : null}
 
-              <p className="compose-note">
-                打开编辑器会自动生成一次；手动重新生成会替换当前画布（Ctrl+Z 可整体撤销）。
-                识别素材角色和排版是同一次点击里的两步，不用分开点。
-              </p>
             </details>
           ) : null}
         </section>

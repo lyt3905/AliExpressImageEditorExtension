@@ -519,6 +519,12 @@
   overflow: auto;
 }
 
+.opt-activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .opt-errorlog__row {
   display: flex;
   align-items: baseline;
@@ -985,3 +991,7 @@
 .opt-row--log .opt-row__meta {
   font-variant-numeric: tabular-nums;
 }
+
+.opt-workflow-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.opt-workflow-items { margin: 0; padding: 0; list-style: none; }
+.opt-workflow-items li { display: grid; justify-items: start; gap: 6px; padding: 12px 0; border-top: 1px solid var(--opt-line); overflow-wrap: anywhere; }

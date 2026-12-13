@@ -44,6 +44,7 @@ export function collectPastedImages(clipboard: DataTransfer | null): File[] {
   const seen = new Set<File>();
   const push = (file: File | null): void => {
     if (!file || seen.has(file)) return;
+    if (file.type && file.type !== 'application/octet-stream' && !IMAGE_MIME.test(file.type)) return;
     seen.add(file);
     files.push(file);
   };
@@ -92,6 +93,13 @@ export function usePasteImages({ enabled, onPaste }: UsePasteImagesOptions): voi
     if (!enabled) return undefined;
 
     const handlePaste = (event: ClipboardEvent): void => {
+      const target = event.target;
+      if (event.defaultPrevented) return;
+      if (target instanceof Element) {
+        const editable = target.closest('[contenteditable]');
+        if (target.closest('input,textarea,select,[role="textbox"]') ||
+            (editable && editable.getAttribute('contenteditable')?.toLowerCase() !== 'false')) return;
+      }
       const files = namePastedFiles(collectPastedImages(event.clipboardData));
       // No image on the clipboard: leave the event alone so pasting text into
       // the text-properties field keeps working normally.

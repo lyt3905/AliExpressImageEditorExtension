@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { collectPastedImages, namePastedFiles } from '../../src/editor/state/use-paste-images';
+// @vitest-environment jsdom
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
+import { collectPastedImages, namePastedFiles, usePasteImages } from '../../src/editor/state/use-paste-images';
 
 /** Minimal `DataTransfer` stand-in: only `files` / `items` are ever read. */
 function clipboard(parts: {
@@ -73,4 +76,37 @@ describe('namePastedFiles', () => {
     expect(namePastedFiles([file('', '')])[0]?.name).toBe('本地图片-1');
     expect(namePastedFiles([file('', 'image/webp')])[0]?.name).toBe('本地图片-1.webp');
   });
+});
+
+
+it('accepts image paste on the editor and leaves mixed text-and-image paste to text fields', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const onPaste = vi.fn();
+  function Editor() {
+    usePasteImages({enabled:true,onPaste});
+    return createElement('div',null,createElement('input'),createElement('div',{contentEditable:true,suppressContentEditableWarning:true},createElement('span')));
+  }
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  function paste(target: Element, files: File[]) {
+    const event = new Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(event,'clipboardData',{value:{files,items:[{kind:'string',type:'text/plain'}]}});
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  try {
+    act(() => root.render(createElement(Editor)));
+    const image = file('shot.png','image/png');
+    expect(paste(host.querySelector('input')!,[image])).toBe(false);
+    expect(paste(host.querySelector('span')!,[image])).toBe(false);
+    expect(paste(host,[file('notes.txt','text/plain')])).toBe(false);
+    expect(paste(host,[image])).toBe(true);
+    expect(onPaste).toHaveBeenCalledOnce();
+    expect(onPaste).toHaveBeenCalledWith([image]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });

@@ -571,6 +571,15 @@
           progressElements: progress.count,
           sawProgress: sawProgress
         };
+        if (opts.galleryApplied && opts.galleryApplied()) {
+          return { done: true, snapshot: snapshot, value: { criteria: 'verified-product-gallery', previewsAfter: previews.count } };
+        }
+        if (opts.receipt) {
+          var receipt = opts.receipt();
+          if (receipt.state === 'invalid') return {abort:true, status:receipt.reason, snapshot:snapshot};
+          if (receipt.state === 'ready') return {done:true, snapshot:snapshot, value:{criteria:'product-upload-receipt'}};
+          if (receipt.state === 'pending') return {done:false, snapshot:snapshot};
+        }
         if (success.found) {
           return {
             done: true,
@@ -622,6 +631,7 @@
         status: 'FILE_INJECTED_UPLOAD_UNCONFIRMED',
         code: 'UPLOAD_RESULT_UNCONFIRMED',
         diagnostics: {
+          rejection: result.aborted && opts.receipt ? result.status : null,
           timedOut: !!result.timedOut,
           timeoutMs: opts.timeout || DEFAULT_UPLOAD_TIMEOUT,
           previewsBefore: before.count,

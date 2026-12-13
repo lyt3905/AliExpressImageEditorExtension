@@ -23,6 +23,7 @@
  */
 
 import type Konva from 'konva';
+import { perturbRgb, type PostProcessing } from './studio-pixels';
 import { CANVAS_SIZE, EXPORT_MIME } from '../shared/constants';
 import { AppError, ErrorCode, messageOf } from '../shared/errors';
 
@@ -34,6 +35,7 @@ export interface ExportHooks {
 }
 
 export interface ExportOptions {
+  postProcessing?: PostProcessing;
   /** Stage pixel size. Defaults to the live stage's own size. */
   width?: number;
   height?: number;
@@ -120,6 +122,13 @@ export async function exportStageToPng(stage: Konva.Stage, options: ExportOption
   try {
     const rendered = stage.toCanvas({ x: 0, y: 0, width, height, pixelRatio });
     const canvas = normaliseToCanvasSize(rendered, CANVAS_SIZE);
+    if (options.postProcessing?.randomNoise) {
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new AppError(ErrorCode.UNKNOWN, '无法读取导出画布');
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+      perturbRgb(pixels.data, options.postProcessing);
+      context.putImageData(pixels, 0, 0);
+    }
 
     const blob = await canvasToBlob(canvas);
     if (!blob || blob.size === 0) throw new AppError(ErrorCode.UNKNOWN, '导出结果为空');

@@ -18,10 +18,11 @@ import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { messageOf } from '../../src/shared/errors';
 import { ServerApi } from '../../src/services/server-api';
+import { DEFAULT_SERVER_URL } from '../../src/shared/constants';
 import type { FetchLike } from '../../src/services/server-api';
 
 const LIVE = process.env.AIEE_LIVE === '1';
-const BASE_URL = process.env.AIEE_SERVER_URL ?? 'https://39.107.244.239';
+const BASE_URL = process.env.AIEE_SERVER_URL ?? DEFAULT_SERVER_URL;
 const USERNAME = process.env.AIEE_USERNAME ?? '';
 const PASSWORD = process.env.AIEE_PASSWORD ?? '';
 const READY = LIVE && Boolean(USERNAME) && Boolean(PASSWORD);

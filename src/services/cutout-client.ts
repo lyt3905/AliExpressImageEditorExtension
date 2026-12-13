@@ -12,7 +12,7 @@
 
 import { AppError, ErrorCode, messageOf } from '../shared/errors';
 import type { CutoutClient, CutoutResult } from '../shared/types';
-import { ServerApi, type FetchLike } from './server-api';
+import { normalizeBaseUrl, ServerApi, type FetchLike } from './server-api';
 import { clearCredentials, loadCredentials, loadSettings } from './settings';
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -38,10 +38,10 @@ export class HttpCutoutClient implements CutoutClient {
   private readonly api: ServerApi;
 
   /** Single-flight guard: concurrent cutouts must not trigger parallel logins. */
-  private loginInFlight: Promise<void> | null = null;
+  private loginInFlight: Promise<string> | null = null;
 
   /** In-memory flag so we do not probe /api/auth/me on every single image. */
-  private knownLoggedIn = false;
+  private knownUsername: string | null = null;
 
   constructor(options: HttpCutoutClientOptions = {}) {
     this.api = options.api ?? new ServerApi(options.baseUrl, options.fetchImpl);
@@ -51,37 +51,38 @@ export class HttpCutoutClient implements CutoutClient {
     return this.api.baseUrl;
   }
 
-  private async ensureLoggedIn(): Promise<void> {
-    if (this.knownLoggedIn) return;
+  async authenticatedUsername(): Promise<string> {
+    if (this.knownUsername !== null) return this.knownUsername;
     if (this.loginInFlight) return this.loginInFlight;
 
     this.loginInFlight = (async () => {
       const existing = await this.api.currentUser().catch(() => null);
       if (existing) {
-        this.knownLoggedIn = true;
-        return;
+        this.knownUsername = existing.username?.trim() || '';
+        return this.knownUsername;
       }
       const credentials = await loadCredentials();
-      if (!credentials) {
+      if (!credentials || normalizeBaseUrl(credentials.serverUrl) !== this.api.baseUrl) {
         throw new AppError(ErrorCode.NOT_LOGGED_IN, '尚未登录抠图服务，请在扩展设置页登录后再试');
       }
       try {
-        await this.api.login(credentials.username, credentials.password);
-        this.knownLoggedIn = true;
+        const user = await this.api.login(credentials.username, credentials.password);
+        this.knownUsername = user.username.trim();
+        return this.knownUsername;
       } catch (error) {
         throw new AppError(ErrorCode.NOT_LOGGED_IN, `登录已过期且自动登录失败：${messageOf(error)}`);
       }
     })();
 
     try {
-      await this.loginInFlight;
+      return await this.loginInFlight;
     } finally {
       this.loginInFlight = null;
     }
   }
 
   private async cutoutOnce(input: Blob): Promise<CutoutResult> {
-    await this.ensureLoggedIn();
+    await this.authenticatedUsername();
 
     const filename = `aiee-source-${Date.now()}.png`;
     const uploadedUrl = await this.api.uploadImage(input, filename);
@@ -103,7 +104,7 @@ export class HttpCutoutClient implements CutoutClient {
     } catch (error) {
       // A stale SESSION cookie must not poison every later image.
       if (error instanceof AppError && error.code === ErrorCode.NOT_LOGGED_IN) {
-        this.knownLoggedIn = false;
+        this.knownUsername = null;
       }
       if (error instanceof AppError) throw error;
       throw new AppError(ErrorCode.CUTOUT_FAILED, messageOf(error));

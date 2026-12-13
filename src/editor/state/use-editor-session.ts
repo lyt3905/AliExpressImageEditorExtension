@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CUTOUT_CONCURRENCY, CUTOUT_TOTAL_TIMEOUT_MS } from '../../shared/constants';
+import { CUTOUT_CACHE_PREFIX, CUTOUT_CONCURRENCY, CUTOUT_TOTAL_TIMEOUT_MS } from '../../shared/constants';
 import { AppError, ErrorCode, messageOf } from '../../shared/errors';
 import type {
   CutoutStatus,
@@ -21,9 +21,10 @@ import type {
 } from '../../shared/types';
 import { CutoutQueue } from '../../services/cutout-queue';
 import { HttpCutoutClient } from '../../services/cutout-client';
-import { createComposeCache, imageIdentity } from '../../services/compose-cache';
+import { createCutoutCache, resolveCutout } from '../../services/cutout-cache';
 import { blobDigest } from '../../services/content-digest';
 import { normalizeBackgroundColor } from '../../services/document-background';
+import { readPostProcessing } from '../../services/studio-pixels';
 import { getBlob, getSession, patchSessionImage, putBlob, putSession } from '../../services/indexed-db';
 import { readBlobSize } from '../../services/image-size';
 import { loadSettings } from '../../services/settings';
@@ -32,27 +33,6 @@ import { emptyDocument, keepLayerWithMaterials, restoreStoredLayer } from './edi
 import { cutoutNeedsRework } from './cutout-migration';
 
 const IN_FLIGHT: ReadonlySet<CutoutStatus> = new Set<CutoutStatus>(['queued', 'uploading', 'processing']);
-
-/**
- * Cache identity of one session image.
- *
- * `bytes` is only needed for uploaded files (they have no url); the page-scanned
- * ones are identified by their CDN url, which is what makes reuse work across
- * sessions. See `services/compose-cache.ts` for the whole scheme.
- */
-function identityOf(image: SessionImage, bytes?: number): string {
-  return imageIdentity({
-    url: image.url,
-    label: image.label,
-    width: image.width,
-    height: image.height,
-    // The stored size wins: it is what the editor computes the same identity
-    // from later, when it no longer has the blob at hand.
-    bytes: image.bytes ?? bytes,
-    digest: image.digest,
-    blobId: image.blobId,
-  });
-}
 
 /**
  * Reject `promise` if it has not settled within `ms`.
@@ -104,7 +84,7 @@ export interface EditorSessionState {
    * the cutout queue. Resolves with the outcome for the notice bar, or `null`
    * when the session is not ready yet.
    */
-  addUploadedImages: (files: File[]) => Promise<UploadOutcome | null>;
+  addUploadedImages: (files: File[], onCutout?: (material: EditorMaterial) => void) => Promise<UploadOutcome | null>;
 }
 
 function documentKey(sessionId: string): string {
@@ -115,7 +95,7 @@ async function loadStoredDocument(sessionId: string): Promise<EditorDocument> {
   try {
     const key = documentKey(sessionId);
     const stored = await chrome.storage.local.get(key);
-    const value = stored?.[key] as { layers?: unknown[]; background?: unknown } | undefined;
+    const value = stored?.[key] as { layers?: unknown[]; background?: unknown; postProcessing?: unknown } | undefined;
     if (value && Array.isArray(value.layers)) {
       // Text layers are rebuilt field by field; picture layers keep their stored
       // shape and are filtered by material availability by the caller.
@@ -129,7 +109,8 @@ async function loadStoredDocument(sessionId: string): Promise<EditorDocument> {
       */
       const background =
         value.background === undefined ? undefined : normalizeBackgroundColor(value.background);
-      return background === undefined ? { layers } : { layers, background };
+      const postProcessing = readPostProcessing(value.postProcessing);
+      return { layers, ...(background && { background }), ...(postProcessing && { postProcessing }) };
     }
   } catch {
     /* ignore */
@@ -147,6 +128,7 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
   const [progress, setProgress] = useState<CutoutProgress>({ total: 0, success: 0, failed: 0, active: 0, waiting: 0 });
   const [cachedCutouts, setCachedCutouts] = useState(0);
 
+  const pendingPlacements = useRef(new Map<string, (material: EditorMaterial) => void>());
   const imagesRef = useRef<SessionImage[]>([]);
   /**
    * Session metadata as loaded. The image list is read from `imagesRef` — that
@@ -154,7 +136,6 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
    */
   const sessionRef = useRef<EditorSessionRecord | null>(null);
   const queueRef = useRef<CutoutQueue | null>(null);
-  const clientRef = useRef<HttpCutoutClient | null>(null);
   const objectUrlsRef = useRef<Map<string, string>>(new Map());
   /** Serialises read-modify-write persistence of the session record. */
   const persistChainRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -185,10 +166,9 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
     let cancelled = false;
     const objectUrls = objectUrlsRef.current;
     const persistChain = persistChainRef;
-    // Cut-outs are cached per SOURCE IMAGE, so opening the editor again for the
-    // same product adopts yesterday's result instead of calling the server again.
-    const cache = createComposeCache();
-    let adoptedFromCache = 0;
+    const cache = createCutoutCache();
+    let sourceUrl = '';
+    let clientContext: Promise<HttpCutoutClient> | undefined;
 
     const setStatus = (imageId: string, entry: MaterialStatusEntry) => {
       if (cancelled) return;
@@ -208,12 +188,12 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
       return persistChain.current;
     };
 
-    const getClient = async (): Promise<HttpCutoutClient> => {
-      if (!clientRef.current) {
-        const settings = await loadSettings();
-        clientRef.current = new HttpCutoutClient({ baseUrl: settings.serverUrl });
-      }
-      return clientRef.current;
+    const getClientContext = () => {
+      clientContext ??= loadSettings().then(settings => new HttpCutoutClient({baseUrl: settings.serverUrl})).catch(error => {
+        clientContext = undefined;
+        throw error;
+      });
+      return clientContext;
     };
 
     /** One cutout job. Failures are contained here: they never stop the queue. */
@@ -235,31 +215,30 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
         setStatus(imageId, { status: 'processing' });
         updateImage(imageId, { cutoutStatus: 'processing' });
 
-        const client = await getClient();
-        // Watchdog: the per-stage timeouts should fire first, but a hung
-        // promise used to leave the card stuck on 「处理中」 with no retry.
-        const result = await withDeadline(
-          client.cutout(original),
-          CUTOUT_TOTAL_TIMEOUT_MS,
-          '抠图超时：服务端长时间无响应，请稍后点「重试」',
-        );
-
-        const size = await readBlobSize(result.blob);
-        const identity = identityOf(image, original.size);
-        // The cache id is deterministic, so a second session pointing at the same
-        // product photo reads one blob instead of storing a second copy.
-        const cached = await cache.putCutout(identity, result.blob, size).catch(() => null);
-        const cutoutBlobId = cached?.blobId ?? `${image.blobId}-cutout`;
-        if (!cached) await putBlob(cutoutBlobId, result.blob);
+        const client = await getClientContext();
+        const username = await client.authenticatedUsername();
+        const cutoutBlobId = `${image.blobId}-cutout`;
+        const result = await resolveCutout(original, {sourceUrl, baseUrl: client.baseUrl, username}, async () => {
+          const {blob} = await withDeadline(
+            client.cutout(original),
+            CUTOUT_TOTAL_TIMEOUT_MS,
+            '抠图超时：服务端长时间无响应，请稍后点「重试」',
+          );
+          const size = await readBlobSize(blob);
+          // Save the session copy before spending storage on the optional shared copy.
+          await putBlob(cutoutBlobId, blob);
+          return {blob, ...size};
+        }, cache);
+        // A cache hit also needs a durable copy owned by this session.
+        if (result.reused) await putBlob(cutoutBlobId, result.blob);
         const patch: Partial<SessionImage> = {
           cutoutStatus: 'success',
           cutoutBlobId,
-          cutoutWidth: size.width,
-          cutoutHeight: size.height,
+          cutoutWidth: result.width,
+          cutoutHeight: result.height,
           cutoutError: undefined,
-          // 记下这份抠图是哪张原图做的（见 SessionImage.cutoutDigest）：恢复时只有它对得上
-          // 才敢用，否则宁可重抠 —— 旧版本留下的"别人的抠图"就是这样被排除的。
-          ...(image.digest ? { cutoutDigest: image.digest } : {}),
+          digest: result.digest || undefined,
+          cutoutDigest: result.digest || undefined,
         };
 
         updateImage(imageId, patch);
@@ -271,8 +250,8 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
           imageId,
           blobId: cutoutBlobId,
           kind: 'cutout',
-          width: size.width || image.width,
-          height: size.height || image.height,
+          width: result.width || image.width,
+          height: result.height || image.height,
           url,
           label: image.label || '抠图',
         };
@@ -281,6 +260,10 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
             previous.some((entry) => entry.id === material.id) ? previous : [...previous, material],
           );
           setStatus(imageId, { status: 'success' });
+          const place = pendingPlacements.current.get(imageId);
+          pendingPlacements.current.delete(imageId);
+          place?.(material);
+          if (result.reused) setCachedCutouts(count => count + 1);
           setProgress((previous) => ({ ...previous, success: previous.success + 1 }));
         }
       } catch (error) {
@@ -299,6 +282,7 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
       try {
         const record = await getSession(sessionId);
         if (!record) throw new AppError(ErrorCode.SESSION_NOT_FOUND, '找不到该编辑会话');
+        sourceUrl = record.sourceUrl;
 
         const recovered: SessionImage[] = [];
         const restoredMaterials: EditorMaterial[] = [];
@@ -322,73 +306,25 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
             changed = true;
           }
 
-          /*
-            旧会话补算内容摘要（10.22.2）。
-
-            10.22.1 起上传时就写 `digest`，但更早的会话记录里没有这个字段，而它正是
-            "两张同名同尺寸同字节的不同图片" 无法区分的来源：B 商品会读到 A 的抠图。
-            原图 blob 就在手上，这里补算一次并落库 —— 下一轮就不用再算。
-            摘要算不出来（没有 crypto.subtle）时不补，身份会退回 `blob:<blobId>`
-            （只在本次会话内成立），宁可少复用一次也不串图。
-          */
-          if (!next.digest) {
+          // Verify already-persisted cutouts against the current original bytes.
+          // Legacy shared IDs could serve the same CDN URL after the asset changed.
+          if (next.cutoutStatus === 'success') {
             const digest = await blobDigest(originalBlob);
-            if (digest) {
-              next = { ...next, digest };
+            if (digest !== next.digest) {
+              next.digest = digest || undefined;
               changed = true;
-              await persist(next.id, { digest });
             }
-          }
-
-          /*
-            抠图归属核对（2026-11-03 三次复核 R2）—— 规则见 `cutoutNeedsRework()`。
-            新抠图会在成功时写下 `cutoutDigest`（见 runCutout），所以正常商品只会重抠这一次。
-          */
-          if (cutoutNeedsRework(next)) {
-            next = {
-              ...next,
-              cutoutStatus: 'idle',
-              cutoutBlobId: undefined,
-              cutoutWidth: undefined,
-              cutoutHeight: undefined,
-              cutoutError: undefined,
-              cutoutDigest: undefined,
-            };
-            changed = true;
-            await persist(next.id, {
-              cutoutStatus: 'idle',
-              cutoutBlobId: undefined,
-              cutoutWidth: undefined,
-              cutoutHeight: undefined,
-              cutoutDigest: undefined,
-            });
-          }
-
-          /*
-            Adopt a cut-out made for another session of the same product.
-
-            This has to happen BEFORE the enqueue loop below, and it has to leave
-            `cutoutStatus` on success: that is what stops the image from being sent
-            to the server again. The blob is shared, not copied — the id is derived
-            from the source image, so the same photo always lands on the same id.
-          */
-          if (next.cutoutStatus !== 'success') {
-            const identity = identityOf(next, originalBlob.size);
-            const cachedCutout = await cache.getCutout(identity).catch(() => null);
-            const cachedBlob = cachedCutout ? await getBlob(cachedCutout.blobId).catch(() => null) : null;
-            if (cachedCutout && cachedBlob) {
+            if (cutoutNeedsRework(next) || next.cutoutBlobId?.startsWith(CUTOUT_CACHE_PREFIX)) {
               next = {
                 ...next,
-                cutoutStatus: 'success',
-                cutoutBlobId: cachedCutout.blobId,
-                cutoutWidth: cachedCutout.width || width,
-                cutoutHeight: cachedCutout.height || height,
+                cutoutStatus: 'idle',
+                cutoutBlobId: undefined,
+                cutoutWidth: undefined,
+                cutoutHeight: undefined,
                 cutoutError: undefined,
-                // 缓存命中是按内容身份查的，所以这份抠图确定来自这张原图。
-                ...(next.digest ? { cutoutDigest: next.digest } : {}),
+                cutoutDigest: undefined,
               };
               changed = true;
-              adoptedFromCache += 1;
             }
           }
 
@@ -452,7 +388,7 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
           active: 0,
           waiting: 0,
         });
-        setCachedCutouts(adoptedFromCache);
+        setCachedCutouts(recovered.filter(image => image.cutoutStatus === 'success').length);
 
         // Persist the recovered statuses so a second refresh is a no-op.
         if (changed) {
@@ -464,7 +400,7 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
         if (!cancelled) {
           // Text layers carry no materialId, so `keepLayerWithMaterials` keeps them
           // unconditionally — a reload must never wipe the text off the canvas.
-          setInitialDocument({ layers: keepLayerWithMaterials(storedDocument.layers, materialIds) });
+          setInitialDocument({ ...storedDocument, layers: keepLayerWithMaterials(storedDocument.layers, materialIds) });
         }
 
         // ---- automatic cutout pipeline ----
@@ -477,20 +413,22 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
         });
         queueRef.current = queue;
 
-        const queued: SessionImage[] = [];
+        const cutoutStarted = performance.now();
         for (const image of recovered) {
           if (image.selected && image.cutoutStatus === 'idle') {
-            queued.push({ ...image, cutoutStatus: 'queued' });
+            updateImage(image.id, {cutoutStatus: 'queued'});
             setStatus(image.id, { status: 'queued' });
             queue.enqueue(image.id);
           }
         }
-        if (queued.length) {
-          imagesRef.current = recovered.map((image) =>
-            queued.some((entry) => entry.id === image.id) ? { ...image, cutoutStatus: 'queued' } : image,
-          );
+        if (sessionId.startsWith('wf-')) {
+          void queue.whenIdle().then(() => {
+            if (!cancelled) return chrome.runtime.sendMessage({
+              type: 'workflow-timing', sessionId, stage: 'cutout',
+              durationMs: Math.round(performance.now() - cutoutStarted),
+            });
+          }).catch(() => undefined);
         }
-
         if (!cancelled) setLoading(false);
       } catch (error) {
         if (cancelled) return;
@@ -505,6 +443,7 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
       queueRef.current = null;
       for (const url of objectUrls.values()) URL.revokeObjectURL(url);
       objectUrls.clear();
+      pendingPlacements.current.clear();
       imagesRef.current = [];
       sessionRef.current = null;
     };
@@ -516,7 +455,7 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
    * is committed the moment this resolves.
    */
   const uploadFiles = useCallback(
-    async (files: File[]): Promise<UploadOutcome | null> => {
+    async (files: File[], onCutout?: (material: EditorMaterial) => void): Promise<UploadOutcome | null> => {
       const base = sessionRef.current;
       if (!sessionId || !base || files.length === 0) return null;
 
@@ -563,6 +502,7 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
         setProgress((previous) => ({ ...previous, total: previous.total + 1 }));
         // A no-op when the queue is gone (fatal error screen): the image is
         // already persisted, so a reload picks it up.
+        if (onCutout) pendingPlacements.current.set(image.id, onCutout);
         queueRef.current?.enqueue(image.id);
       }
 
@@ -579,8 +519,8 @@ export function useEditorSession(sessionId: string | null): EditorSessionState {
    * leaving its blob orphaned. Queued, every upload sees the previous result.
    */
   const addUploadedImages = useCallback(
-    (files: File[]): Promise<UploadOutcome | null> => {
-      const run = uploadChainRef.current.then(() => uploadFiles(files));
+    (files: File[], onCutout?: (material: EditorMaterial) => void): Promise<UploadOutcome | null> => {
+      const run = uploadChainRef.current.then(() => uploadFiles(files, onCutout));
       // Swallowed here so one failure cannot poison the chain for the next call.
       uploadChainRef.current = run.catch(() => undefined);
       return run;

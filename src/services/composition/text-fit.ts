@@ -123,6 +123,29 @@ export function fitTextToBox(request: TextFitRequest): TextFitResult {
   };
 }
 
+export function singleLineValue(value: string): string {
+  return value.replace(/[^\S\r\n]*[\r\n\u2028\u2029]+\s*/gu, ' ').trim();
+}
+
+/** Keep the complete field on one measured line, including values below the legacy minimum size. */
+export function fitPublicField(request: TextFitRequest): TextFitResult {
+  const line = singleLineValue(request.text);
+  const width = request.maxWidth;
+  const height = Math.min(request.maxHeight, request.maxFontSize);
+  const advance = (size: number) => request.measure(line, {
+    family: request.fontFamily, weight: request.weight, size,
+  });
+  let low = 1;
+  let high = Math.floor(height);
+  while (low <= high) {
+    const size = Math.floor((low + high) / 2);
+    if (advance(size) <= width) low = size + 1;
+    else high = size - 1;
+  }
+  const fontSize = high || Math.min(height, width / Math.max(advance(1), 1));
+  return { fontSize, lines: [line], width: advance(fontSize), height: fontSize, fits: true };
+}
+
 export interface FontStyleSpec {
   family: string;
   weight: 'normal' | 'bold';

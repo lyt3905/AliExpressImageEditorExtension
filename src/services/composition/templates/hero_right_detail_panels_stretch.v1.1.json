@@ -1,0 +1,203 @@
+{
+  "id": "hero_right_detail_panels_stretch",
+  "version": "1.1",
+  "status": "draft",
+  "canvas": {
+    "width": 800,
+    "height": 800,
+    "background": "#FFFFFF",
+    "safe_margin": 20,
+    "reserved_zones": [
+      {
+        "id": "hero_header",
+        "box": [
+          0,
+          0,
+          580,
+          130
+        ],
+        "avoid_for": [
+          "hero"
+        ]
+      },
+      {
+        "id": "hero_footer",
+        "box": [
+          0,
+          680,
+          580,
+          800
+        ],
+        "avoid_for": [
+          "hero"
+        ]
+      }
+    ]
+  },
+  "text_zones": [],
+  "slots": [
+    {
+      "id": "hero",
+      "role": "hero",
+      "required": true,
+      "max_items": 1,
+      "z_index": 10,
+      "variants": [
+        {
+          "center": [
+            300,
+            400.0
+          ],
+          "max_size": [
+            540,
+            740
+          ]
+        },
+        {
+          "center": [
+            292,
+            396.0
+          ],
+          "max_size": [
+            532,
+            740
+          ]
+        },
+        {
+          "center": [
+            308,
+            404.0
+          ],
+          "max_size": [
+            532,
+            740
+          ]
+        },
+        {
+          "center": [
+            296,
+            398.0
+          ],
+          "max_size": [
+            536,
+            740
+          ]
+        }
+      ],
+      "stretch": {
+        "x": 1.03,
+        "y": 1.0
+      }
+    },
+    {
+      "id": "package",
+      "role": "box",
+      "required": false,
+      "max_items": 1,
+      "z_index": 12,
+      "variants": [
+        {
+          "center": [
+            120,
+            640.0
+          ],
+          "max_size": [
+            185,
+            260
+          ]
+        },
+        {
+          "center": [
+            112,
+            636.0
+          ],
+          "max_size": [
+            177,
+            260
+          ]
+        },
+        {
+          "center": [
+            128,
+            644.0
+          ],
+          "max_size": [
+            177,
+            260
+          ]
+        },
+        {
+          "center": [
+            116,
+            638.0
+          ],
+          "max_size": [
+            181,
+            260
+          ]
+        }
+      ]
+    },
+    {
+      "id": "right_details",
+      "role": "support",
+      "required": false,
+      "max_items": 3,
+      "z_index": 8,
+      "placement": "matrix",
+      "matrix": {
+        "area": [
+          590,
+          30,
+          780,
+          770
+        ],
+        "columns": 1,
+        "rows": 3,
+        "cell_padding": 12,
+        "max_item_size": [
+          166,
+          716
+        ]
+      },
+      "panel": {
+        "adaptive_rows": true,
+        "border_color": "#D8B65B",
+        "background": "#FFFFFF",
+        "border_width": 2,
+        "radius": 12,
+        "gap": 12
+      }
+    }
+  ],
+  "rules": {
+    "source_selection": {
+      "same_product_required": true,
+      "distinct_source_images_required": true,
+      "deduplicate_near_identical_images": true,
+      "never_duplicate_same_source_to_fill_slot": true
+    },
+    "collision": {
+      "prevent_alpha_overlap": true,
+      "min_gap_px": 6
+    },
+    "shadow": {
+      "enabled": true,
+      "opacity": 55,
+      "blur": 7,
+      "offset": [
+        4,
+        6
+      ]
+    },
+    "hero_dominance": {
+      "target_height_ratio": [
+        0.66,
+        0.7
+      ]
+    },
+    "text": {
+      "overlay_font_style": "black_bold_serif"
+    }
+  }
+}

@@ -112,7 +112,7 @@ export function AccountSection({
                 placeholder={DEFAULT_SERVER_URL}
               />
               <small>
-                默认 {DEFAULT_SERVER_URL}
+                默认连接本机工作台 {DEFAULT_SERVER_URL}
                 {serverUrlDirty ? '；改完记得到底部点「保存更改」' : '，需要时也可以指向其他同版本服务'}。
               </small>
             </div>

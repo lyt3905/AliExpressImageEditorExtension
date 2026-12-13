@@ -419,6 +419,13 @@ describe('createComposeCache', () => {
     });
   });
 
+  it('retains material role and alternate-mode evidence for the next session', async () => {
+    const {ports}=fakePorts();
+    const cache=createComposeCache(ports);
+    await cache.putBinding('facts',{hero:'one',box:null,confidence:1,reason:'ok',facts:{two:{role:'support',assetKind:'alternate_mode',sameProduct:true}}});
+    expect((await cache.getBinding('facts'))?.facts?.two).toMatchObject({role:'support',assetKind:'alternate_mode',sameProduct:true});
+  });
+
   it('round-trips a composed PNG', async () => {
     const { ports } = fakePorts();
     const cache = createComposeCache(ports);

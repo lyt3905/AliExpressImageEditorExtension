@@ -53,9 +53,9 @@ export function editorUrlFor(sessionId: string): string {
   return chrome.runtime.getURL(`editor/index.html?session=${encodeURIComponent(sessionId)}`);
 }
 
-export async function openEditorTab(sessionId: string): Promise<chrome.tabs.Tab> {
+export async function openEditorTab(sessionId: string, workflow = false): Promise<chrome.tabs.Tab> {
   try {
-    return await chrome.tabs.create({ url: editorUrlFor(sessionId), active: true });
+    return await chrome.tabs.create({ url: editorUrlFor(sessionId) + (workflow ? '&workflow=1' : ''), active: true });
   } catch (error) {
     throw new AppError(
       ErrorCode.SESSION_NOT_FOUND,

@@ -43,6 +43,8 @@ import { StatusBadge } from './components/StatusBadge';
 import { Tabs } from './components/Tabs';
 import type { TabItem } from './components/Tabs';
 import { AccountSection } from './sections/AccountSection';
+import { ActivitySection } from './sections/ActivitySection';
+import { WorkflowSection } from './sections/WorkflowSection';
 import { FillLogSection } from './sections/FillLogSection';
 import { VisionSection } from './sections/VisionSection';
 import type { VisionTestResult } from './sections/VisionSection';
@@ -61,7 +63,7 @@ const SIZE_LIMIT_MB = Math.round(MAX_WATERMARK_BYTES / 1024 / 1024);
 const LOGO_SIZE_LIMIT_MB = Math.round(MAX_BRAND_LOGO_BYTES / 1024 / 1024);
 
 type StatusKind = 'ok' | 'bad' | 'idle';
-type TabId = 'account' | 'vision' | 'watermark' | 'brand' | 'fill';
+type TabId = 'account' | 'vision' | 'watermark' | 'brand' | 'fill' | 'workflow' | 'activity';
 
 /**
  * 一份"可保存设置"的指纹，用来判断底部「保存更改」该不该亮。
@@ -94,8 +96,12 @@ function snapshotOf(input: {
  * 所有数据与副作用都在这里；`sections/` 下的四个组件只负责渲染，不自己读存储。
  */
 export function OptionsApp(): JSX.Element {
-  const [activeTab, setActiveTab] = useState<TabId>('account');
+  const [activeTab, setActiveTab] = useState<TabId>(() => new URLSearchParams(location.search).has('id') ? 'workflow' : 'account');
 
+  const [directSubmit, setDirectSubmit] = useState(false);
+  const [savedDirect, setSavedDirect] = useState(false);
+  const [singleDirectSubmit, setSingleDirectSubmit] = useState(false);
+  const [savedSingleDirect, setSavedSingleDirect] = useState(false);
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -197,6 +203,10 @@ export function OptionsApp(): JSX.Element {
     });
     if (response?.ok && response.data) {
       const data = response.data;
+      setDirectSubmit(data.directSubmit === true);
+      setSavedDirect(data.directSubmit === true);
+      setSingleDirectSubmit(data.singleDirectSubmit === true);
+      setSavedSingleDirect(data.singleDirectSubmit === true);
       const rows = data.vision.length > 0 ? data.vision : defaultEndpointRows();
       setServerUrl(data.serverUrl);
       setUsername(data.username);
@@ -240,7 +250,7 @@ export function OptionsApp(): JSX.Element {
 
   // ---- 未保存改动的指纹
   const currentSnapshot = snapshotOf({ serverUrl, username, catalogUrl, vision: visionEndpoints });
-  const dirty = savedSnapshot !== '' && currentSnapshot !== savedSnapshot;
+  const dirty = savedSnapshot !== '' && (currentSnapshot !== savedSnapshot || directSubmit !== savedDirect || singleDirectSubmit !== savedSingleDirect);
 
   useEffect(() => {
     if (!dirty) return;
@@ -354,6 +364,8 @@ export function OptionsApp(): JSX.Element {
           payload: {
             serverUrl,
             username,
+            ...(directSubmit !== savedDirect ? {directSubmit} : {}),
+            ...(singleDirectSubmit !== savedSingleDirect ? {singleDirectSubmit} : {}),
             ...(password ? { password } : {}),
             brandCatalogUrl: catalogUrl.trim(),
             vision: rows,
@@ -366,6 +378,12 @@ export function OptionsApp(): JSX.Element {
           return;
         }
         // 读回落库后的值：空地址行被丢掉、空链回落默认，界面要显示"实际存下来的"而不是"刚才打的"。
+        const nextDirect = response.data?.directSubmit === true;
+        setDirectSubmit(nextDirect);
+        setSavedDirect(nextDirect);
+        const nextSingleDirect = response.data?.singleDirectSubmit === true;
+        setSingleDirectSubmit(nextSingleDirect);
+        setSavedSingleDirect(nextSingleDirect);
         const saved = response.data?.vision ?? [];
         const nextVision = saved.length > 0 ? saved : defaultEndpointRows();
         setVisionEndpoints(nextVision);
@@ -396,7 +414,7 @@ export function OptionsApp(): JSX.Element {
         setBusy(false);
       }
     },
-    [catalogUrl, password, serverUrl, username, visionEndpoints],
+    [catalogUrl, password, serverUrl, username, visionEndpoints, directSubmit, savedDirect, singleDirectSubmit, savedSingleDirect],
   );
 
   const handleReset = useCallback(() => {
@@ -757,7 +775,9 @@ export function OptionsApp(): JSX.Element {
     { id: 'vision', label: 'AI 视觉', count: visionEndpoints.length },
     { id: 'watermark', label: '水印', count: watermarks.length },
     { id: 'brand', label: '品牌商标', count: brands.length },
+    { id: 'workflow', label: '主图换图' },
     { id: 'fill', label: '回填记录', count: fillLog.length },
+    { id: 'activity', label: '运行日志' },
   ];
 
   return (
@@ -909,6 +929,12 @@ export function OptionsApp(): JSX.Element {
             />
           </div>
 
+          <div role="tabpanel" id="opt-panel-workflow" aria-labelledby="opt-tab-workflow" hidden={activeTab !== 'workflow'}>
+            <WorkflowSection active={activeTab === 'workflow'} direct={directSubmit} savedDirect={savedDirect}
+              singleDirect={singleDirectSubmit} onSingleChange={setSingleDirectSubmit}
+              ready={!!savedSnapshot && !busy} onChange={setDirectSubmit} />
+          </div>
+
           <div
             role="tabpanel"
             id="opt-panel-fill"
@@ -920,6 +946,9 @@ export function OptionsApp(): JSX.Element {
               status={fillLogStatus}
               onClear={() => void handleClearFillLog()}
             />
+          </div>
+          <div role="tabpanel" id="opt-panel-activity" aria-labelledby="opt-tab-activity" hidden={activeTab !== 'activity'}>
+            {activeTab === 'activity' && <ActivitySection />}
           </div>
         </main>
       </div>

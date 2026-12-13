@@ -19,6 +19,9 @@
  */
 
 import type { AlphaProfile } from './alpha';
+import { buildStudioPlan } from './studio-plan';
+import { nearDuplicate } from './studio-selection';
+import { DEFAULT_IMAGE_EFFECTS } from '../../shared/constants';
 import type { CloseupSpec } from './types';
 import {
   canvasOccupancy,
@@ -35,7 +38,7 @@ import { FILL_MIN_ZOOM_FACTOR, solveSupportFill } from './solve-fill';
 import { arrangeCascade } from './arrange-cascade';
 import { fitCanvasFill } from './fit-canvas-fill';
 import { measureLayout } from './measure-layout';
-import { fitTextToBox, parseFontStyleSpec, textLayerGeometry, type MeasureText } from './text-fit';
+import { fitPublicField, fitTextToBox, parseFontStyleSpec, textLayerGeometry, type MeasureText } from './text-fit';
 import { round, warning, type CompositionWarning } from './warnings';
 import type { HeroDominanceRule, LayoutTemplate, Rect, SlotRole, TemplateSlot, TextZone } from './types';
 import type { ImageEffects } from '../../shared/types';
@@ -43,6 +46,8 @@ import type { ImageEffects } from '../../shared/types';
 export type MaterialKind = 'cutout' | 'original' | 'brand';
 
 export interface PlannerMaterial {
+  sourceId?:string;
+  duplicateGroup?:string;
   materialId: string;
   blobId: string;
   kind: MaterialKind;
@@ -51,6 +56,10 @@ export interface PlannerMaterial {
 }
 
 export interface PlacedImage {
+  crop?: { x:number; y:number; width:number; height:number };
+  stretch?: { x:number; y:number };
+  blurRadius?: number;
+  sceneLighting?: true;
   slotId: string;
   role: SlotRole;
   zIndex: number;
@@ -93,6 +102,9 @@ export interface PlacedText {
 
 /** A filled rounded rect — the "衬板" used when no package photo exists. */
 export interface PlacedPlate {
+  canvasBorder?: true;
+  stroke?: string;
+  strokeWidth?: number;
   slotId: string;
   zIndex: number;
   /** Centre, like every other layer. */
@@ -105,6 +117,7 @@ export interface PlacedPlate {
 }
 
 export interface CompositionPlan {
+  postProcessing?: { randomNoise: boolean; randomNoisePercent?: [number,number] };
   templateId: string;
   templateVersion: string;
   canvas: { width: number; height: number; background: string };
@@ -113,6 +126,9 @@ export interface CompositionPlan {
   texts: PlacedText[];
   warnings: CompositionWarning[];
   diagnostics: {
+    branchId?: string;
+    variant?: number;
+    occupancyMeasure?: 'geometry' | 'alpha';
     heroZoom: number;
     heroNominalZoom: number;
     heroOccupancy: number;
@@ -145,6 +161,11 @@ export interface CompositionPlan {
 }
 
 export interface PlanRequest {
+  variant?: number;
+  studioMaterials?: readonly import('./studio-selection').StudioMaterial[];
+  slotBindings?: Readonly<Record<string, string>>;
+  sceneOriginal?: PlannerMaterial;
+
   template: LayoutTemplate;
   hero: PlannerMaterial;
   /** The package material, when the binder found one. */
@@ -315,7 +336,8 @@ function buildPlateText(
   const width = Math.max(16, plate.width - padding * 2);
   const height = Math.max(16, plate.height - padding * 2);
 
-  const fit = fitTextToBox({
+  const fitCaption = template.publicSingleLineText ? fitPublicField : fitTextToBox;
+  const fit = fitCaption({
     text: modelCode,
     maxWidth: width,
     maxHeight: height,
@@ -399,10 +421,11 @@ function coverPlacement(profile: AlphaProfile, closeup: CloseupSpec, zoom: numbe
   };
 }
 
-function buildText(
+export function buildText(
   zone: TextZone,
   modelCode: string,
   measure: MeasureText | undefined,
+  publicSingleLineText: boolean | undefined,
 ): { text: PlacedText | null; warning: CompositionWarning | null } {
   if (!measure) {
     return { text: null, warning: warning('text_does_not_fit', `文字区 ${zone.id} 需要字形测量，但调用方没有提供，已跳过`) };
@@ -410,7 +433,8 @@ function buildText(
   const width = zone.box[2] - zone.box[0];
   const height = zone.box[3] - zone.box[1];
   const style = parseFontStyleSpec(zone.fontStyle);
-  const fit = fitTextToBox({
+  const fitField = publicSingleLineText ? fitPublicField : fitTextToBox;
+  const fit = fitField({
     text: modelCode,
     maxWidth: width,
     maxHeight: height,
@@ -450,6 +474,21 @@ function buildText(
 }
 
 export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
+  const template = request.template;
+  const plan = template.studio ? buildStudioPlan(request, template.studio) : buildEditorPlan(request);
+  if (template.canvas.border) {
+    const {width, height} = plan.canvas;
+    const borderWidth = template.canvas.border.width * width / template.canvas.width;
+    plan.plates.push({
+      slotId: 'canvas:border', canvasBorder: true, zIndex: Number.MAX_SAFE_INTEGER,
+      x: width / 2, y: height / 2, width: width - borderWidth, height: height - borderWidth,
+      fill: 'transparent', cornerRadius: 0, stroke: template.canvas.border.color, strokeWidth: borderWidth,
+    });
+  }
+  return plan;
+}
+
+function buildEditorPlan(request: PlanRequest): CompositionPlan {
   const {
     template,
     hero,
@@ -476,7 +515,12 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
   if (!heroSlot?.closeup) {
     throw new Error(`模板 ${template.id}@${template.version} 缺少 hero 槽位或 closeup 规则`);
   }
-  const closeup = heroSlot.closeup;
+  const variant = request.variant ?? 1;
+  if (!Number.isInteger(variant) || variant < 1 || variant > 4) throw new Error(template.id+' 候选编号需要为 1–4');
+  const authored=heroSlot.closeup;
+  const index=variant-1;
+  const center=authored.centerX+[0,-.016,.016,.032][index]*canvas.width;
+  const closeup = index===0?authored:{...authored,centerX:Math.min(authored.viewport[2],Math.max(authored.viewport[0],center)),zoom:Math.max(1,authored.zoom*(1-.012*index))};
   const heroFill = fills?.[heroSlot.id];
 
   // ---- pass 1: dominance -------------------------------------------------
@@ -518,6 +562,7 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
           variants: boxSlot.variants ?? [],
           canvas,
           minVisibleRatio,
+          preferredVariant:request.variant!==undefined?index:undefined,
           hero: { profile: hero.profile, placement: heroPlacementNow },
           seed,
         })
@@ -593,7 +638,7 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
     for (const fallback of boxSlot.fallbacks ?? []) {
       if (fallback.kind === 'secondary_view') {
         const surrogate = secondary ?? null;
-        if (!surrogate) continue;
+        if (!surrogate || nearDuplicate(surrogate,hero)) continue;
         boxSource = surrogate;
         boxFallback = 'secondary_view';
         boxSolution = scoreBox(surrogate, placement);
@@ -603,6 +648,8 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
         break;
       }
       if (fallback.kind === 'plate') {
+        const historicalPlate=template.id==='hero_closeup_package_backdrop' && template.version==='1.4';
+        if(fallback.carries==='model_code' && !modelCode && !historicalPlate && boxSlot.fallbacks?.slice(boxSlot.fallbacks.indexOf(fallback)+1).some(r=>r.kind==='drop')) continue;
         boxFallback = 'plate';
         const plate = buildPlate(boxSlot, fallback.fill, fallback.cornerRadius, canvas, {
           profile: hero.profile,
@@ -713,7 +760,8 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
   }
 
   for (const slot of supportSlots) {
-    const assignment = request.supports?.find((entry) => entry.slotId === slot.id);
+    const assignment = request.supports?.find((entry) => entry.slotId === slot.id) ??
+      (slot.allowSourceReuse && slot.purpose==='decorative_background'?{slotId:slot.id,material:hero}:undefined);
     if (!assignment) {
       if (slot.required) {
         warnings.push(
@@ -724,7 +772,9 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
       }
       continue;
     }
-    if (usedMaterialIds.has(assignment.material.materialId) && !slot.allowSourceReuse) {
+    const duplicate = usedMaterialIds.has(assignment.material.materialId) ||
+      (template.rules.deduplicateNearImages && pictures.some(p=>!isDecorative(p.slotId) && nearDuplicate(p.material,assignment.material)));
+    if (duplicate && !slot.allowSourceReuse) {
       /*
         The same photo twice in one collage reads as a bug, not as a layout —
         unless the slot itself is allowed to reuse it (装饰背景 explicitly asks
@@ -951,6 +1001,8 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
     const slot = template.slots.find((candidate) => candidate.id === picture.slotId);
     if (!slot) continue;
     const placed = placedFromMaterial(picture.material, picture.placement, slot);
+    const shadow=template.rules.shadow;
+    if(shadow.enabled) placed.effects={...DEFAULT_IMAGE_EFFECTS,...placed.effects,shadowBlur:shadow.blur,shadowOpacity:shadow.opacity/100,shadowOffsetX:shadow.offset[0],shadowOffsetY:shadow.offset[1]};
     if (boxSolution && boxSlot && picture.slotId === boxSlot.id) placed.visibleRatio = boxSolution.visibleRatio;
     images.push(placed);
   }
@@ -995,7 +1047,7 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
   // Skipped when the code already sits on a plate: printing it twice on one 主图
   // looks like a mistake, and the plate caption is the more intentional of the two.
   if (zone && modelCode && !plateCarriesCode) {
-    const built = buildText(zone, modelCode, measure);
+    const built = buildText(zone, modelCode, measure, template.publicSingleLineText);
     if (built.text) texts.push(built.text);
     if (built.warning) warnings.push(built.warning);
   }
@@ -1003,12 +1055,15 @@ export function buildCompositionPlan(request: PlanRequest): CompositionPlan {
   return {
     templateId: template.id,
     templateVersion: template.version,
+    ...(template.postProcessing?{postProcessing:template.postProcessing}:{}),
     canvas: { width: template.canvas.width, height: template.canvas.height, background: template.canvas.background },
     images,
     plates,
     texts,
     warnings,
     diagnostics: {
+      variant,
+      occupancyMeasure:'alpha',
       heroZoom: round(zoom, 3),
       heroNominalZoom: closeup.zoom,
       heroOccupancy: round(occupancy, 4),

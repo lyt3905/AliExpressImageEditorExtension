@@ -11,6 +11,7 @@
  */
 
 export type CompositionWarningCode =
+  | 'studio_layout' | 'source_selection_degraded' | 'asset_fallback'
   /** Visible hero area landed under `min_canvas_occupancy`. */
   | 'hero_occupancy_below_min'
   /** Hero met the floor but missed the preferred band. */

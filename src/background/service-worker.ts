@@ -19,12 +19,16 @@ import type { ScannedImage, SessionImage } from '../shared/types';
 import { evaluatePageGate } from '../shared/page-gate';
 import { downloadImageBlob, runWithConcurrency } from './download-manager';
 import { closeEditorTabs } from './editor-tab';
+import { registerWorkflow } from './workflow';
+import { isSellerList } from '../shared/workflow-panel';
 import { registerMessageRouter, type MessageHandlers } from './message-router';
+import { registerQuickSearchAndAutoItem } from './quick-search-autoitem';
 import { fillPageImage } from './page-filler';
 import { buildSessionRecord, createSessionId, openEditorTab, readSessionMeta, saveSessionMeta } from './session-manager';
 import { putBlob, putSession } from '../services/indexed-db';
 import { downloadDataUrl } from '../services/downloader';
 import { appendError } from '../services/error-log';
+import { recordActivity } from '../services/activity-log';
 import { recordFill } from '../services/fill-log';
 import { ServerApi, type AuthUser } from '../services/server-api';
 import { clearCredentials, loadCredentials, loadSettings, saveCredentials, saveSettings } from '../services/settings';
@@ -41,8 +45,11 @@ async function setBadge(text: string, title: string, color = '#1a73e8'): Promise
   }
 }
 
-async function reportFailure(error: unknown): Promise<void> {
+async function reportFailure(error: unknown, operation: string): Promise<void> {
   const appError = toAppError(error, '处理失败');
+  const reason = appError.code === ErrorCode.UNSUPPORTED_PAGE || appError.code === ErrorCode.NO_ACTIVE_TAB
+    ? appError.message : '详见「账号连接」的错误详情';
+  await recordActivity({level:'error', message:`${operation}失败 · ${appError.code} · ${reason}`});
   await setBadge('!', `${EXTENSION_TITLE}：${appError.message}`, '#d93025');
   // 记进历史而不是覆盖：同一个问题反复出现（比如连着点几个非商品页的标签）时，
   // 只留最后一条就看不出它是"又来了"还是"另一个毛病"。
@@ -104,7 +111,7 @@ async function scanTab(tabId: number): Promise<{
 
 // ---------------------------------------------------------------- main flow
 
-export async function runScanFlow(tab: chrome.tabs.Tab): Promise<void> {
+export async function runScanFlow(tab: chrome.tabs.Tab, workflowSession?: string): Promise<number | undefined> {
   const tabId = tab.id;
 
   if (typeof tabId !== 'number') throw new AppError(ErrorCode.NO_ACTIVE_TAB, '找不到当前标签页');
@@ -122,15 +129,20 @@ export async function runScanFlow(tab: chrome.tabs.Tab): Promise<void> {
   await setBadge('…', `${EXTENSION_TITLE}：正在扫描商品主图…`);
 
   const { images, strategy, productCode, productTitle, onlyKits } = await scanTab(tabId);
+  if (workflowSession && !await workflow.inStage(workflowSession,'editing')) return;
   console.log('[AIEE] scanned', images.length, 'images via', strategy);
+  await recordActivity({level:'info', message:`已扫描到 ${images.length} 张主图，开始下载`});
 
   await setBadge('…', `${EXTENSION_TITLE}：正在下载 ${images.length} 张图片…`);
 
+  const downloadStart = performance.now();
   const downloaded = await runWithConcurrency(images, IMAGE_DOWNLOAD_CONCURRENCY, async (image) => ({
     image,
     result: await downloadImageBlob(image.url),
   }));
 
+  if (workflowSession) await workflow.recordTiming(workflowSession,'download',performance.now() - downloadStart)
+    .catch(error => console.warn('[AIEE] 读取原图计时未保存',error));
   const sessionImages: SessionImage[] = [];
   const failures: string[] = [];
 
@@ -166,11 +178,16 @@ export async function runScanFlow(tab: chrome.tabs.Tab): Promise<void> {
     });
   }
 
+  await recordActivity({level:failures.length ? 'warning' : 'info',
+    message:`主图下载完成，成功 ${sessionImages.length} 张，失败 ${failures.length} 张`});
   if (sessionImages.length === 0) {
     throw new AppError(ErrorCode.NO_IMAGES, `未能下载任何商品主图${failures.length ? `（${failures[0]}）` : ''}`);
   }
 
-  const sessionId = createSessionId();
+  if (workflowSession && failures.length) {
+    throw new AppError(ErrorCode.NO_IMAGES, `部分原图未能读取，请检查后重试（${failures[0]}）`);
+  }
+  const sessionId = workflowSession || createSessionId();
   const record = buildSessionRecord({
     id: sessionId,
     sourceTabId: tabId,
@@ -192,8 +209,11 @@ export async function runScanFlow(tab: chrome.tabs.Tab): Promise<void> {
     ...(record.onlyKits ? { onlyKits: true } : {}),
   });
 
-  await openEditorTab(sessionId);
+  if (workflowSession && !await workflow.inStage(workflowSession,'editing')) return;
+  const editor = await openEditorTab(sessionId, Boolean(workflowSession));
+  await recordActivity({level:'info', message:'已打开图片编辑器'});
   await setBadge('', `${EXTENSION_TITLE}：已下载 ${sessionImages.length} 张图片`);
+  return editor.id;
 }
 
 // ---------------------------------------------------------------- message handlers
@@ -240,7 +260,7 @@ const handlers: MessageHandlers = {
    * page to the front, so the editor's status bar may not be visible when the
    * result comes back.
    */
-  async replacePageImage(payload) {
+  async replacePageImage(payload, senderTabId) {
     const meta = await readSessionMeta(payload.sessionId);
     if (!meta) {
       throw new AppError(ErrorCode.SESSION_NOT_FOUND, '会话已过期，请从商品页重新点击插件图标进入编辑器');
@@ -248,13 +268,17 @@ const handlers: MessageHandlers = {
 
     await setBadge('…', `${EXTENSION_TITLE}：正在把图片回填到商品页…`);
     try {
-      const result = await fillPageImage(payload, meta);
+      const guard = await workflow.claimFill(payload.sessionId, senderTabId, payload.manualFill === true);
+      const result = await fillPageImage(payload, meta, guard, guard && !payload.manualFill
+        ? async () => {
+          if (!await workflow.inStage(payload.sessionId,'filling')) throw Error('当前商品已停止回填');
+        } : undefined);
       /*
         账本记在后台，不记在编辑器里：回填成功后编辑器可能立刻自己关掉
         （`auto-close.ts`），而那一次记录必须比标签页活得久。失败不进这张表 ——
         那是错误记录的事；这张表回答的是"哪些商品已经换过主图"。
       */
-      if (result.status !== 'failed') {
+      if (!guard && result.status !== 'failed') {
         await recordFill({
           productCode: meta.productCode,
           title: meta.productTitle ?? '',
@@ -267,9 +291,11 @@ const handlers: MessageHandlers = {
         `${EXTENSION_TITLE}：${result.message}`,
         result.status === 'success' ? '#1a73e8' : '#f9ab00',
       );
+      await recordActivity({level:result.status === 'success' ? 'info' : 'warning',
+        message:result.status === 'success' ? '图片回填成功' : '图片回填需要核对，请查看商品页'});
       return result;
     } catch (error) {
-      await reportFailure(error);
+      await reportFailure(error, '图片回填');
       throw error;
     }
   },
@@ -294,6 +320,8 @@ const handlers: MessageHandlers = {
 
   async saveSettings(payload) {
     const next = await saveSettings({
+      directSubmit: payload.directSubmit,
+      singleDirectSubmit: payload.singleDirectSubmit,
       serverUrl: payload.serverUrl,
       username: payload.username,
       // Omitted (undefined) = leave the stored mirror alone; `''` clears it.
@@ -325,30 +353,39 @@ const handlers: MessageHandlers = {
     const user: AuthUser = await api.login(payload.username, payload.password);
     // Settings are persisted; the password only lives in chrome.storage.session.
     await saveSettings({ serverUrl: payload.serverUrl, username: payload.username });
-    await saveCredentials({ serverUrl: payload.serverUrl, username: payload.username, password: payload.password });
+    await saveCredentials({ serverUrl: payload.serverUrl, username: payload.username, password: payload.password }, true);
     return user;
   },
 
   async logout() {
     const settings = await loadSettings();
-    await new ServerApi(settings.serverUrl).logout();
     await clearCredentials();
+    await new ServerApi(settings.serverUrl).logout();
     return { loggedIn: false } as const;
   },
 };
 
 // ---------------------------------------------------------------- wiring
 
+const workflow = registerWorkflow(runScanFlow);
+// Focus changes alone miss minimizing or restoring a non-focused window.
+setInterval(() => void workflow.refreshWindows().catch(console.error), 1500);
 chrome.action.onClicked.addListener((tab) => {
-  void runScanFlow(tab).catch((error) => reportFailure(error));
+  void recordActivity({level:'info', message:'已点击插件图标'});
+  if (tab.id != null && tab.url && isSellerList(new URL(tab.url))) {
+    void ensureContentScript(tab.id).catch(() => console.warn('[AIEE] 无法在列表显示换图面板'));
+  }
+  void workflow.click(tab).catch((error) => reportFailure(error, '启动换图'));
 });
 
 registerMessageRouter(handlers);
+registerQuickSearchAndAutoItem();
 
 // Printed so the running build can be identified from the service worker's own
 // console. An extension can be reloaded from chrome://extensions far less often
 // than it is rebuilt, and "which version is live" is then the first question.
 try {
+  void recordActivity({level:'info', message:`插件后台已启动 · v${chrome.runtime.getManifest().version}`});
   console.log(
     `[AIEE] service worker 已启动：v${chrome.runtime.getManifest().version}` +
       '（若与 chrome://extensions 上显示的版本号不同，说明这份扩展还没重新加载）',

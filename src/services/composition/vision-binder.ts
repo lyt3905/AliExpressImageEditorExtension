@@ -27,7 +27,20 @@ export interface VisionCandidate {
   dataUrl: string;
 }
 
+import { normalizeFacts, type MaterialFacts } from './material-facts';
+export type { MaterialFacts } from './material-facts';
+
+function readFacts(raw:unknown,byKey:ReadonlyMap<string,string>):Record<string,MaterialFacts> {
+  if(!raw || typeof raw!=='object' || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).flatMap(([key,value])=>{
+    const id=byKey.get(asKey(key)??'');
+    const facts=normalizeFacts(value);
+    return id&&facts?[[id,facts]]:[];
+  }));
+}
+
 export interface VisionBinding {
+  facts?:Record<string,MaterialFacts>;
   heroId: string | null;
   boxId: string | null;
   /** Collage slots the model filled: `slotId -> materialId`. Empty for two-slot templates. */
@@ -159,6 +172,10 @@ export function buildBindingPrompt(
     '不要把同一张图同时当作 hero 和 package。',
     '没有任何一张带边框水印时，framed 里每一张都填 false（不要省略这个字段）。',
   );
+  lines.push('在同一 JSON 内补充 facts，每个有把握的编号填一个对象，例如 "facts":{"A":{"role":"hero","same_product":true,"view":"front","framing":"full","retained_elements":[]}}。',
+    'role 为 hero/support/box/reject；商品没有独立主体图时 hero 填 null。不同商品或带框成图标 reject。箱体多张可分别标 box。',
+    'kind 为 alternate_mode（同一件可变形商品的载具形态，普通配件不算）、alternate_pose、accessory 或 detail。view 为 front/rear/side/action 等取景方向，framing 为 full/three_quarter/closeup/detail。',
+    '同图或极近似照片填写相同 duplicate_group。包装上确实能读到的型号填 variant_label。retained_elements 标明仍可见的 scene_background/speech_bubbles/display_base/support_stand/legal_disclaimer/source_watermarks。不确定的字段省略。');
   return lines.join('\n');
 }
 
@@ -197,7 +214,9 @@ export function parseBindingAnswer(
 
   const heroKey = asKey(record.hero);
   const heroId = heroKey ? byKey.get(heroKey) ?? null : null;
-  if (!heroId || skipped.has(heroId)) return null;
+  const facts=readFacts(record.facts,byKey);
+  if (heroId && skipped.has(heroId) && !Object.keys(facts).length) return null;
+  if (!heroId && !Object.values(facts).some(f=>f.role==='box'||f.role==='reject')) return null;
 
   const packageFound = record.package_found === true;
   const packageKey = asKey(record.package);
@@ -211,7 +230,7 @@ export function parseBindingAnswer(
   const slotMaterialIds: Record<string, string> = {};
   const rawSlots = record.slots;
   if (slots.length > 0 && rawSlots && typeof rawSlots === 'object' && !Array.isArray(rawSlots)) {
-    const taken = new Set<string>([heroId]);
+    const taken = new Set<string>(heroId?[heroId]:[]);
     for (const slot of slots) {
       const key = asKey((rawSlots as Record<string, unknown>)[slot.slotId]);
       if (!key) continue;
@@ -229,9 +248,10 @@ export function parseBindingAnswer(
 
   const reason = typeof record.reason === 'string' && record.reason.trim() ? record.reason.trim() : '模型未给出理由';
   return {
-    heroId,
+    heroId:heroId && !skipped.has(heroId)?heroId:null,
     boxId,
     slotMaterialIds,
+    ...(Object.keys(facts).length?{facts}:{}),
     fills: parseFills(record.size, slots, heroSlotId),
     skippedIds,
     confidence,

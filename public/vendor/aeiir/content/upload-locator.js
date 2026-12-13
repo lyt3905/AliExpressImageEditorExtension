@@ -1071,6 +1071,65 @@
     };
   }
 
+  /** Read the seller's upload table, including when React replaced the opening dialog. */
+  function productUploadReceipt(doc, win, filename) {
+    var wait = domWait();
+    var panels = toArray(doc.querySelectorAll('[role="tabpanel"]')).filter(function (panel) {
+      if (panel.closest('[hidden],[aria-hidden="true"]') || !wait.isVisible(panel, win)) return false;
+      return /(?:^|-)panel-upload$/.test(panel.id) ||
+        (/上传\s*\d+\s*张/.test(panel.textContent) && /失败/.test(panel.textContent));
+    });
+    if (!panels.length) return { state: 'absent' };
+    if (panels.length !== 1) return { state: 'invalid', reason: '存在多个上传列表' };
+    var panel = panels[0];
+    var owner = panel.parentElement;
+    var buttons = [];
+    while (owner && owner !== doc.body) {
+      var heading = toArray(owner.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')).some(function (node) {
+        return /已添加图片/.test(node.textContent);
+      });
+      if (heading) {
+        buttons = toArray(owner.querySelectorAll('button,[role=button]')).filter(function (node) {
+          return CONFIRM_BUTTON_TEXTS.indexOf(normalizeText(node.textContent)) !== -1 && wait.isVisible(node, win);
+        });
+        if (buttons.length) break;
+      }
+      owner = owner.parentElement;
+    }
+    var body = (panel.textContent || '').replace(/\s+/g, '');
+    var uploaded = /上传[：:]?(\d+)张/.exec(body);
+    var success = /成功[：:]?(\d+)张/.exec(body);
+    var failed = /失败[：:]?(\d+)张/.exec(body);
+    var rows = toArray(panel.querySelectorAll('tr,[role=row]')).filter(function (row) {
+      // AIT's column-width probe has real <td>s and a nonzero width, but holds no file.
+      if (row.matches('.ait-table-measure-row[aria-hidden="true"]') && !row.textContent.trim()) return false;
+      return row.querySelector('td,[role=cell],[role=gridcell]') && !row.closest('thead') && wait.isVisible(row,win);
+    });
+    if ((uploaded && +uploaded[1] > 1) || (success && +success[1] > 1) ||
+        (failed && +failed[1] > 0) || rows.length > 1) return {state:'invalid', reason:'上传失败或文件不唯一'};
+    if (!owner || owner === doc.body || !rows.length) return {state:'pending'};
+    var selected = /已选[：:]?(\d+)\/(\d+)/.exec(owner.textContent.replace(/\s+/g,''));
+    if (selected && (+selected[1] > 1 || +selected[2] > 1)) return {state:'invalid',reason:'所选文件不唯一'};
+    var row = rows[0];
+    var cells = toArray(row.querySelectorAll('td,[role=cell],[role=gridcell]'));
+    var names = cells.map(function (cell) {return normalizeText(cell.textContent);})
+      .concat(toArray(row.querySelectorAll('[title],[aria-label]')).map(function (el) {
+        return el.getAttribute('title') || el.getAttribute('aria-label');
+      }));
+    if (!names.some(function (name) {return name === filename;})) {
+      if (names.some(function (name) {return /\.(png|jpe?g|webp)$/i.test(name);}))
+        return {state:'invalid',reason:'上传列表显示的文件与本次主图不一致'};
+      return {state:'pending'};
+    }
+    if (/校验失败|验证失败/.test(row.textContent)) return {state:'invalid',reason:'平台文件校验失败'};
+    if (!selected || +selected[1] !== 1 || +selected[2] !== 1 ||
+        !uploaded || +uploaded[1] !== 1 || !success || +success[1] !== 1 || !failed ||
+        !cells.some(function (cell) {return /^800[x×*]800$/i.test(cell.textContent.replace(/\s+/g,''));}) ||
+        !/校验通过/.test(row.textContent)) return {state:'pending'};
+    var enabled = buttons.filter(function (button) { return !isDisabled(button); });
+    return {state:'ready',scope:owner,button:enabled.length === 1 ? enabled[0] : null};
+  }
+
   /**
    * 在**多个候选作用域**里找「确认上传」按钮。
    *
@@ -1257,6 +1316,7 @@
     isDisabled: isDisabled,
     findConfirmUploadButton: findConfirmUploadButton,
     findConfirmUploadCandidate: findConfirmUploadCandidate,
+    productUploadReceipt: productUploadReceipt,
     describeUploadPanel: describeUploadPanel
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

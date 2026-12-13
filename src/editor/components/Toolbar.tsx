@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { SUPPORTED_IMAGE_MIME_TYPES } from '../../shared/image-mime';
 
 export interface ToolbarProps {
@@ -29,7 +29,7 @@ export interface ToolbarProps {
   onToggleWatermark: () => void;
   onSelectWatermark: (id: string | null) => void;
   onClear: () => void;
-  onExport: () => void;
+  onExport: (portrait: boolean) => void;
   /**
    * Delete the product's current first image before filling back, so a product
    * that already uses all six slots has one free.
@@ -72,6 +72,7 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
 
   const hasWatermarks = watermarkOptions.length > 0;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [portrait, setPortrait] = useState(false);
 
   const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -106,7 +107,7 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
       <button
         type="button"
         onClick={() => fileInputRef.current?.click()}
-        title="从本地选择图片，或直接 Ctrl+V 粘贴截图（会自动抠图）"
+        title="从本地选择图片，或直接 Ctrl+V 粘贴截图，抠图后自动加入画布"
       >
         上传图片
       </button>
@@ -163,10 +164,10 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
         ))}
       </select>
 
-      <button type="button" onClick={onUndo} disabled={!canUndo}>
+      <button type="button" onClick={onUndo} disabled={!canUndo} title="撤销（Ctrl+Z）" aria-keyshortcuts="Control+Z Meta+Z">
         撤销
       </button>
-      <button type="button" onClick={onRedo} disabled={!canRedo}>
+      <button type="button" onClick={onRedo} disabled={!canRedo} title="重做（Ctrl+Shift+Z）" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">
         重做
       </button>
       <button type="button" onClick={onClear} disabled={layerCount === 0}>
@@ -176,13 +177,18 @@ export function Toolbar(props: ToolbarProps): JSX.Element {
         {showWhiteBackground ? '预览：白底' : '预览：透明'}
       </button>
       {/* A watermark-only composition is still worth exporting. */}
+      <select className="toolbar__select" aria-label="下载尺寸" value={portrait ? 'portrait' : 'square'}
+        disabled={exporting} onChange={event => setPortrait(event.target.value === 'portrait')}>
+        <option value="square">方图 800×800</option>
+        <option value="portrait">竖图 750×1000</option>
+      </select>
       <button
         type="button"
         className="primary"
-        onClick={onExport}
+        onClick={() => onExport(portrait)}
         disabled={exporting || (layerCount === 0 && !watermarkEnabled)}
       >
-        {exporting && !filling ? '导出中…' : '下载 PNG（800×800 白底）'}
+        {exporting && !filling ? '导出中…' : '下载 PNG'}
       </button>
       {/*
         Separate from the download on purpose: the download is a local file, this

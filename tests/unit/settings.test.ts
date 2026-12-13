@@ -138,6 +138,17 @@ describe('saveSettings — vision patches are merged', () => {
     vision: { baseUrl: string; model: string; apiKey: string }[];
   };
 
+  it('uses the local workbench for new installs and saved copies of the old default', async () => {
+    stubStore(undefined);
+    expect((await loadSettings()).serverUrl).toBe('http://127.0.0.1:18080');
+    const read = stubStore({serverUrl: 'https://39.107.244.239/', directSubmit: true});
+    expect(await loadSettings()).toMatchObject({serverUrl: 'http://127.0.0.1:18080', directSubmit: true, singleDirectSubmit: false});
+    await saveSettings({username: 'seller'});
+    expect((read() as Stored).serverUrl).toBe('http://127.0.0.1:18080');
+    await saveSettings({serverUrl: 'https://39.107.244.239'});
+    expect((await loadSettings()).serverUrl).toBe('https://39.107.244.239');
+  });
+
   it('patches the MAIN gateway and keeps the backups behind it', async () => {
     const read = stubStore({
       serverUrl: 'https://x.test',

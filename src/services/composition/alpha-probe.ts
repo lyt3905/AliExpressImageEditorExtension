@@ -50,6 +50,16 @@ export async function probeAlphaProfile(blob: Blob, options: AlphaProbeOptions =
       sourceHeight: bitmap.height,
     });
     if (!profile) throw new Error('抠图结果里没有可见像素');
+    const preview=new OffscreenCanvas(32,32);
+    const previewContext=preview.getContext('2d',{willReadFrequently:true});
+    if (previewContext) {
+      const t=profile.trim;
+      previewContext.fillStyle='#fff';
+      previewContext.fillRect(0,0,32,32);
+      previewContext.drawImage(bitmap,t.left,t.top,t.width,t.height,0,0,32,32);
+      const rgba=previewContext.getImageData(0,0,32,32).data;
+      profile.thumbnailRGB=rgba.filter((_,i)=>i%4!==3);
+    }
     return profile;
   } finally {
     bitmap.close();

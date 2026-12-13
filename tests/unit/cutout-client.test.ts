@@ -61,9 +61,21 @@ function makeFetch(handlers: Handlers, calls: string[] = []): FetchLike {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('HttpCutoutClient.cutout', () => {
+  it('does not send credentials saved for another service to the workbench', async () => {
+    vi.stubGlobal('chrome', {storage: {session: {get: async (key: string) => ({
+      [key]: {serverUrl: 'https://39.107.244.239', username: 'seller', password: 'test-only'},
+    })}}});
+    const calls: string[] = [];
+    const client = new HttpCutoutClient({baseUrl: 'http://127.0.0.1:18080', fetchImpl: makeFetch({
+      me: () => json({}, 401),
+    }, calls)});
+    await expect(client.authenticatedUsername()).rejects.toMatchObject({code: ErrorCode.NOT_LOGGED_IN});
+    expect(calls).toEqual(['GET http://127.0.0.1:18080/api/auth/me']);
+  });
   it('uploads the Blob, triggers removal and returns the transparent PNG', async () => {
     const calls: string[] = [];
     const client = new HttpCutoutClient({ baseUrl: BASE, fetchImpl: makeFetch({}, calls) });

@@ -268,6 +268,11 @@ describe('template registry', () => {
     }
   });
 
+  it('keeps the dark poster name on archived jobs after the switch to pale gray', () => {
+    expect(templateTitle('dramatic_glow_character_poster@1.2')).toBe('深色发光海报');
+    expect(templateTitle('dramatic_glow_character_poster@1.3')).toBe('淡灰发光海报');
+  });
+
   it('falls back to the id for an unregistered template', () => {
     expect(templateTitle('some_future_template')).toBe('some_future_template');
   });

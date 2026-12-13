@@ -111,6 +111,13 @@ describe('autoComposeStep — never clobbering work', () => {
 describe('countForeignLayers — the editor’s own layers are not the seller’s work', () => {
   const layers = [{ id: 'code-1' }, { id: 'logo-1' }, { id: 'mine-1' }, { id: 'mine-2' }];
 
+  it('resumes a workflow with a restored brand but protects a manually placed product', () => {
+    const logo = { id: 'saved-logo', kind: 'brand' };
+    expect(countForeignLayers([logo], new Set(), true)).toBe(0);
+    expect(countForeignLayers([logo, { id: 'user-image', kind: 'cutout' }], new Set(), true)).toBe(1);
+    expect(countForeignLayers([logo], new Set())).toBe(1);
+  });
+
   it('counts everything when nothing was auto-added', () => {
     expect(countForeignLayers(layers, new Set())).toBe(4);
   });

@@ -133,6 +133,8 @@ export interface FrameSignals {
   fileInputCount: number;
   imageFileInputCount: number;
   dropZoneCount: number;
+  visiblePanelZones?: number;
+  boundChildPanel?: boolean;
   hasUploadHint: boolean;
   uploadWrapCount: number;
   slotCount: number;
@@ -184,7 +186,20 @@ export function probeFrameSignals(): FrameSignals {
     isTopFrame = false;
   }
 
+  const zones = Array.from(doc.querySelectorAll('.material-center-upload-drag')).filter(zone => zone.getClientRects().length && getComputedStyle(zone).visibility !== 'hidden');
+  let boundChildPanel = false;
+  if (!isTopFrame && zones.length === 1) {
+    try {
+      const embedding = window.frameElement;
+      boundChildPanel = !!embedding?.getClientRects().length && getComputedStyle(embedding).visibility !== 'hidden' &&
+        window.parent === window.top && embedding.ownerDocument === window.top?.document &&
+        !!(zones[0].closest('[role=dialog],.material-center-modal,.ait-modal,.ant-modal,.next-dialog') ||
+          embedding.closest('[role=dialog],.material-center-modal,.ait-modal,.ant-modal,.next-dialog'));
+    } catch { /* A cross-origin document cannot recheck the originating product gallery. */ }
+  }
   return {
+    visiblePanelZones: zones.length,
+    boundChildPanel,
     frameUrl: location.href,
     isTopFrame,
     uploadButtonCount: count('div.image-upload-btn'),
@@ -223,6 +238,7 @@ export function scoreSignals(signals: FrameSignals, phase: ProbePhase): number {
 }
 
 export interface ProbedFrame {
+  documentId?: string;
   frameId: number;
   signals: FrameSignals;
 }
@@ -256,17 +272,17 @@ async function probeFrames(tabId: number): Promise<ProbedFrame[]> {
     // A frame we have no host permission for simply produces no entry; one whose
     // script threw produces an entry with an undefined result.
     if (entry.frameId === undefined || !entry.result) continue;
-    frames.push({ frameId: entry.frameId, signals: entry.result });
+    frames.push({ frameId: entry.frameId, documentId: entry.documentId, signals: entry.result });
   }
   return frames;
 }
 
 // ---------------------------------------------------------------- injection
 
-async function injectBridge(tabId: number, frameId: number): Promise<void> {
+async function injectBridge(tabId: number, frameId: number, documentId?: string): Promise<void> {
   try {
     await chrome.scripting.executeScript({
-      target: { tabId, frameIds: [frameId] },
+      target: documentId ? {tabId, documentIds:[documentId]} : {tabId, frameIds:[frameId]},
       files: [...BRIDGE_FILES],
     });
   } catch (error) {
@@ -278,6 +294,7 @@ async function runBridge(
   tabId: number,
   frameId: number,
   payload: PageFillRequest,
+  documentId?: string,
 ): Promise<PageFillBridgeResult> {
   const message: PageFillMessage = {
     type: PAGE_FILL_MESSAGE_TYPE,
@@ -285,7 +302,7 @@ async function runBridge(
     payload,
   };
   try {
-    return await sendToFrame(tabId, frameId, message);
+    return await sendToFrame(tabId, frameId, message, documentId);
   } catch (error) {
     throw new AppError(
       ErrorCode.PAGE_FILL_FAILED,
@@ -341,7 +358,8 @@ export function successWarnings(result: PageFillBridgeResult): string[] {
  * @param input the composed PNG plus the session it belongs to
  * @param meta the session record — the only place the source tab is remembered
  */
-export async function fillPageImage(input: PageFillInput, meta: EditorSessionMeta): Promise<PageFillResult> {
+export async function fillPageImage(input: PageFillInput, meta: EditorSessionMeta,
+  workflow?: PageFillRequest['workflow'], waitForWindow?: () => Promise<void>): Promise<PageFillResult> {
   const tabId = meta.sourceTabId;
 
   const byteLength = dataUrlByteLength(input.dataUrl);
@@ -372,21 +390,51 @@ export async function fillPageImage(input: PageFillInput, meta: EditorSessionMet
   const injectedFrames = new Set<number>();
   let last: { frame: ProbedFrame; result: PageFillBridgeResult } | null = null;
 
+  const guard = workflow && {...workflow, leaseId: createRequestId('upload')};
   for (let attempt = 1; attempt <= MAX_FRAME_ATTEMPTS; attempt += 1) {
+    await waitForWindow?.();
     const phase: ProbePhase = attempt === 1 ? 'form' : 'panel';
-    const frame = pickFrame(await probeFrames(tabId), phase);
+    const frames = await probeFrames(tabId);
+    let frame = pickFrame(frames, phase);
+    if (guard) {
+      if (guard.documentId && frames.find(entry => entry.frameId === 0)?.documentId !== guard.documentId)
+        throw new AppError(ErrorCode.PAGE_FILL_FAILED, '商品编辑文档已切换或重新加载');
+      const panels = frames.filter(entry => (entry.signals.visiblePanelZones ?? 0) > 0);
+      if (attempt === 1) {
+        if (panels.length) throw new AppError(ErrorCode.PAGE_FILL_FAILED, '已有上传面板，请核实后再操作');
+        frame = frames.find(entry => entry.frameId === 0 && entry.signals.uploadWrapCount === 1) || null;
+      } else {
+        if (!panels.length && attempt < MAX_FRAME_ATTEMPTS) {
+          await delay(FRAME_RETRY_DELAY_MS);
+          continue;
+        }
+        const candidate = panels[0];
+        const originalDocument = candidate?.frameId === 0 && !!guard.documentId &&
+          candidate.documentId === guard.documentId && candidate.signals.uploadWrapCount === 1;
+        if (panels.length !== 1 || candidate.signals.visiblePanelZones !== 1 ||
+            !(originalDocument || candidate.signals.boundChildPanel))
+          throw new AppError(ErrorCode.PAGE_FILL_FAILED, '无法唯一核对新增上传面板与原商品，请保留页面检查');
+        frame = candidate;
+      }
+    }
     if (!frame) break;
 
+    if (guard?.documentId && !frame.documentId)
+      throw new AppError(ErrorCode.PAGE_FILL_FAILED, '无法核对上传文档');
+    const boundDocumentId = guard ? frame.documentId : undefined;
     // Inject on every hop: the frame that ends up owning the panel may never
     // have been touched before, and `frameIds` only ever covers one frame.
     if (!injectedFrames.has(frame.frameId)) {
-      await injectBridge(tabId, frame.frameId);
+      await injectBridge(tabId, frame.frameId, boundDocumentId);
       injectedFrames.add(frame.frameId);
     }
 
+    // Preserve the same upload lease across a pause, including child-frame retries.
+    await waitForWindow?.();
     const result = await runBridge(tabId, frame.frameId, {
       dataUrl: input.dataUrl,
       fileMeta,
+      workflow: guard,
       // Only the first attempt may click the upload button: on a retry the
       // panel is already open, and clicking again would close it.
       openPanel: attempt === 1,
@@ -398,7 +446,7 @@ export async function fillPageImage(input: PageFillInput, meta: EditorSessionMet
       uploadTimeout: UPLOAD_TIMEOUT_MS,
       confirmTimeout: CONFIRM_TIMEOUT_MS,
       deleteTimeout: DELETE_TIMEOUT_MS,
-    });
+    }, boundDocumentId);
     last = { frame, result };
 
     if (result.code !== PANEL_MISSING_CODE) break;

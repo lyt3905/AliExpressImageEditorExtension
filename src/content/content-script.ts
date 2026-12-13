@@ -10,6 +10,7 @@ import { ErrorCode, messageOf, toAppError } from '../shared/errors';
 import { errorResponse, isExtensionMessage, okResponse, type MessageResponse } from '../shared/messages';
 import { SUPPORTED_PAGE_DESCRIPTION } from '../shared/page-gate';
 import type { ScannedImage } from '../shared/types';
+import { installTaskPanel } from '../shared/task-panel';
 
 declare global {
   interface Window {
@@ -66,6 +67,7 @@ function handleScan(requestId: string): MessageResponse<{
 function install(): void {
   if (window[FLAG]) return;
   window[FLAG] = true;
+  installTaskPanel();
 
   chrome.runtime.onMessage.addListener(
     (message: unknown, _sender, sendResponse: (response: MessageResponse<unknown>) => void) => {

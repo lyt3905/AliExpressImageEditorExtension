@@ -1,5 +1,5 @@
 /**
- * Thin client for the EXISTING Toy Item Prod server (https://39.107.244.239).
+ * Client for the Toy Item workbench.
  *
  * Only pre-existing endpoints are used — the server is never modified:
  *
@@ -34,6 +34,7 @@ export const SERVER_ROUTES = {
   login: '/api/auth/login',
   logout: '/api/auth/logout',
   me: '/api/auth/me',
+  myCoverTemplates: '/api/admin/ai-cover-templates/mine',
   uploadImage: '/api/admin/uploads/images',
   removeBackground: '/api/public/toy-image/v1/background/remove',
 } as const;
@@ -49,6 +50,21 @@ export interface ServerEnvelope<T> {
   data?: T;
   message?: string | null;
   error?: string;
+}
+
+export interface MyCoverTemplates {
+  owner: string;
+  templates: Array<{
+    id: number;
+    name: string;
+    scope: string;
+    managed?: boolean;
+    enabled: boolean;
+    version: number;
+    definition: unknown;
+    formatSupported: boolean;
+  }>;
+  catalogTemplates?: MyCoverTemplates['templates'];
 }
 
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -242,6 +258,26 @@ export class ServerApi {
     const envelope = await readEnvelope(response, LOGIN_TIMEOUT_MS);
     if (!response.ok || envelope?.success === false) return null;
     return (envelope?.data as AuthUser | undefined) ?? null;
+  }
+
+  async myCoverTemplates(): Promise<MyCoverTemplates | null> {
+    const response = await this.json(SERVER_ROUTES.myCoverTemplates, {
+      method: 'GET', redirect: 'error',
+    }, LOGIN_TIMEOUT_MS);
+    if (response.status === 401 || response.status === 403) return null;
+    if (response.status === 404) throw new Error('工作台版本尚未支持私有模板同步');
+    const envelope = await readEnvelope(response, LOGIN_TIMEOUT_MS);
+    const data = envelope?.data as Partial<MyCoverTemplates> | undefined;
+    if (!response.ok || envelope?.success !== true || typeof data?.owner !== 'string' ||
+        !data.owner.trim() || !Array.isArray(data.templates)) {
+      throw new Error('工作台未返回当前账号的模板清单');
+    }
+    return {
+      owner: data.owner, templates: data.templates,
+      // An explicitly empty or malformed catalog must never unlock the shipped defaults.
+      catalogTemplates: data.catalogTemplates === undefined ? undefined
+        : Array.isArray(data.catalogTemplates) ? data.catalogTemplates : [],
+    };
   }
 
   /**

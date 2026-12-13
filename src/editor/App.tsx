@@ -9,6 +9,7 @@ import {
   PAGE_FILL_MAX_BYTES,
   STORAGE_KEYS,
 } from '../shared/constants';
+import { isWhiteCollage, LEGACY_DEFAULT_KEY, minimumSources, packagedRotation } from '../shared/template-keys';
 import { AppError, ErrorCode, messageOf } from '../shared/errors';
 import { createRequestId, sendToBackground } from '../shared/messages';
 import type {
@@ -30,7 +31,6 @@ import {
   loadTextDefaults,
   saveTextDefaults,
 } from '../services/text-defaults';
-import { loadCodePlacement, saveCodePlacement, type CodePlacement } from '../services/code-placement';
 import {
   defaultLogoPlacement,
   loadLogoPlacements,
@@ -46,8 +46,7 @@ import { describeUploadOutcome } from '../services/upload-images';
 import { createAlphaProbeCache } from '../services/composition/alpha-probe';
 import {
   bindMaterialRoles,
-  pickSecondary,
-  selectSupportMaterials,
+
   type SupportSlotRequest,
 } from '../services/composition/bind-materials';
 import { pickableSlots, prunePicks, resolveSlotPicks } from '../services/composition/slot-picks';
@@ -71,29 +70,33 @@ import { resolveVisionConfigs } from '../services/vision-endpoints';
 import {
   buildCompositionPlan,
   type CompositionPlan,
-  type PlannerMaterial,
+
 } from '../services/composition/planner';
 import type { LayoutTemplate } from '../services/composition/types';
-import {
-  DEFAULT_TEMPLATE_KEY,
-  listTemplateKeys,
-  parseTemplateByKey,
-  templateTitle,
-} from '../services/composition/templates';
+import { useCoverTemplates } from './state/use-cover-templates';
+import { useArtworkAccess } from './state/use-artwork-access';
+import { samePrivateRevision } from '../services/composition/templates/private-directory';
+import { portraitFromSquare } from '../services/portrait-export';
 import { measureTextWithCanvas } from '../services/text-measure';
+import { singleLineValue } from '../services/composition/text-fit';
 import { ComposePanel } from './components/ComposePanel';
-import { carriedLayers, planToLayers } from './state/compose-emit';
+import { carriedLayers, planToLayers, templateCodeLayer } from './state/compose-emit';
+import { prepareStudioSources,prepareEditorMaterials } from './state/studio-sources';
+import { applyGeometryDecision, geometryContext, requestGeometryDecision } from '../services/composition/geometry-decision';
+import type { PlanRequest } from '../services/composition/planner';
 import { EditorStage, type EditorStageHandle } from './components/EditorStage';
 import { LayerPanel } from './components/LayerPanel';
 import { MaterialPanel } from './components/MaterialPanel';
 import { Toolbar } from './components/Toolbar';
 import { autoCloseStep } from './state/auto-close';
+import { startPreparationDeadline } from './state/preparation-deadline';
+import { preparationLabels, type PreparationPhase, type WorkflowTask } from '../background/workflow-state';
+import { WORKFLOW_KEY } from '../shared/workflow-panel';
 import { autoComposeStep, countForeignLayers } from './state/auto-compose';
 import {
   createEditorState,
   createLayerFromMaterial,
   createOnlyKitsTextLayer,
-  createProductCodeTextLayer,
   createTextLayer,
   editorReducer,
   findLayer,
@@ -102,6 +105,7 @@ import { canRedo, canUndo } from './state/history';
 import { rotationCommit, transformPatch, type TransformCommand } from './state/transform';
 import { useEditorSession } from './state/use-editor-session';
 import { useImageMap } from './state/use-image-map';
+import { handleHistoryShortcut } from './state/canvas-shortcuts';
 import { usePasteImages } from './state/use-paste-images';
 import { useWatermark } from './state/use-watermark';
 
@@ -138,7 +142,7 @@ function resolveCachedBinding(
     return null;
   };
   const heroId = materialFor(cached.hero);
-  if (!heroId) return null;
+  if (!heroId && (cached.hero || !cached.facts)) return null;
   const slotMaterialIds: Record<string, string> = {};
   for (const [slotId, identity] of Object.entries(cached.slots ?? {})) {
     const materialId = materialFor(identity);
@@ -149,6 +153,10 @@ function resolveCachedBinding(
   return {
     heroId,
     boxId: materialFor(cached.box),
+    facts: Object.fromEntries(Object.entries(cached.facts??{}).flatMap(([identity,facts])=>{
+      const id=materialFor(identity);
+      return id?[[id,facts]]:[];
+    })),
     slotMaterialIds,
     // Sizes are per SLOT, not per photo, so they survive the identity remap as-is.
     fills: cached.fills ?? {},
@@ -177,10 +185,13 @@ function supportSlotsOf(template: LayoutTemplate): SupportSlotRequest[] {
     return index === -1 ? zIndex : index;
   };
   return [...template.slots]
-    .filter((slot) => slot.role !== 'hero' && slot.role !== 'box' && slot.closeup !== undefined)
+    .filter((slot) => slot.role !== 'hero' && slot.role !== 'box' && (slot.closeup !== undefined || template.studio !== undefined))
     .sort((left, right) => rank(left.id, left.zIndex) - rank(right.id, right.zIndex))
     .map((slot) => ({
       slotId: slot.id,
+      ...(template.studio?.rules.mode_balance?.support_role==='vehicle'?{expectedClass:'同一商品的变形载具（不可用零件替代）'}:{}),
+      ...(template.studio?.slots.find(s => s.id === slot.id)?.photo_panel
+        ? {expectedClass:'完整商品配件照片，保留托盘和原背景；每个照片位使用不同照片'} : {}),
       ...(slot.sourceSelection?.expectedClass ? { expectedClass: slot.sourceSelection.expectedClass } : {}),
       ...(slot.sourceSelection?.viewTypes.length ? { viewTypes: slot.sourceSelection.viewTypes } : {}),
       ...(slot.sourceSelection?.framing.length ? { framing: slot.sourceSelection.framing } : {}),
@@ -189,7 +200,79 @@ function supportSlotsOf(template: LayoutTemplate): SupportSlotRequest[] {
     }));
 }
 
-export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSearchParams(window.location.search).get('session'), []);
+export function App(): JSX.Element {
+  const parameters = useMemo(() => new URLSearchParams(window.location.search), []);
+  const sessionId = parameters.get('session');
+  const [manualTakeover, setManualTakeover] = useState(parameters.get('manual') === '1');
+  const workflow = parameters.get('workflow') === '1' && !manualTakeover;
+  // Taking over stops delivery immediately. The first edit also cancels pending layout.
+  const takeoverRequested = useRef(manualTakeover);
+  const autoLayoutCancelled = useRef(manualTakeover);
+  const [autoPhase, setAutoPhase] = useState<'waiting' | 'binding' | 'composing' | 'done'>('waiting');
+  const cancelAutoLayout = useCallback(() => {
+    autoLayoutCancelled.current = true;
+    setAutoPhase('done');
+  }, []);
+  const takeoverRequest = useRef<Promise<void> | null>(null);
+  const workflowCanvas = parameters.get('workflow') === '1';
+  const workflowStarted = useRef(false);
+  const [manualReason, setManualReason] = useState('');
+  const reportWorkflow = useCallback(async (type: string, error?: string, fields?: Record<string, unknown>) => {
+    const reply = await chrome.runtime.sendMessage({ ...fields, type, sessionId, error });
+    if (!reply?.ok) throw new Error(reply?.error || '任务状态未确认');
+  }, [sessionId]);
+  const resumeDraft = useRef(false);
+  const editorTab = useRef<number>();
+  useEffect(() => {
+    if (workflow) void chrome.tabs.getCurrent().then(tab => { editorTab.current = tab?.id; }).catch(() => undefined);
+  }, [workflow]);
+  const retainedPng = useRef<{blob:Blob;dataUrl:string;filename:string} | null>(null);
+  const composeElapsed = useRef(0);
+  const reportTime = useCallback((stage: 'compose' | 'fill', start: number) => {
+    const elapsed = performance.now() - start;
+    if (stage === 'compose') composeElapsed.current += elapsed;
+    if (workflow) void chrome.runtime.sendMessage({type:'workflow-timing',sessionId,stage,
+      durationMs:stage === 'compose' ? composeElapsed.current : elapsed})
+      .catch(() => undefined);
+  }, [workflow, sessionId]);
+  const deadline = useRef<ReturnType<typeof startPreparationDeadline> | null>(null);
+  const [windowPaused, setWindowPaused] = useState(false);
+  const cutoutDeadline = useRef<ReturnType<typeof startPreparationDeadline> | null>(null);
+  useEffect(() => {
+    if (!workflow) { setWindowPaused(false); return; }
+    let received = false;
+    const update = (tasks?:Record<string,WorkflowTask>) => {
+      setWindowPaused(Object.values(tasks ?? {}).some(task => task.minimizedAt != null &&
+        task.items.some(item => item.sessionId === sessionId)));
+    };
+    const changed = (changes:Record<string,chrome.storage.StorageChange>, area:string) => {
+      if (area !== 'local' || !changes[WORKFLOW_KEY]) return;
+      received = true;
+      update(changes[WORKFLOW_KEY].newValue);
+    };
+    chrome.storage.onChanged.addListener(changed);
+    void chrome.storage.local.get(WORKFLOW_KEY).then(data => {
+      if (!received) update(data[WORKFLOW_KEY]);
+    }).catch(() => undefined);
+    return () => { received = true; chrome.storage.onChanged.removeListener(changed); };
+  }, [workflow, sessionId]);
+  const preparation = useRef<PreparationPhase>();
+  const reportPreparationFailure = useCallback((error: string) => {
+    if (takeoverRequested.current) return;
+    deadline.current?.stop();
+    workflowStarted.current = true;
+    setManualReason(error);
+    void reportWorkflow('workflow-error', error).catch(() => undefined);
+  }, [reportWorkflow]);
+  useEffect(() => {
+    if (!workflow) return;
+    const timer = startPreparationDeadline(() => {
+      const step = preparation.current ? preparationLabels[preparation.current] : '准备主图';
+      reportPreparationFailure(step + '超时，请检查素材或转为手动编辑');
+    });
+    deadline.current = timer;
+    return () => { timer.stop(); };
+  }, [workflow, reportPreparationFailure]);
   const {
     loading,
     fatalError,
@@ -206,6 +289,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   // ---- brand registry (logos are EditorMaterials of a special kind)
   const [brands, setBrands] = useState<BrandMeta[]>([]);
   const [brandMaterials, setBrandMaterials] = useState<EditorMaterial[]>([]);
+  const [brandLoadState, setBrandLoadState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [activeBrandId, setActiveBrandId] = useState<string | null>(null);
 
   /**
@@ -272,14 +356,25 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         }
       }
       if (cancelled) return;
-      await loadBrandMaterials();
+      try {
+        await loadBrandMaterials();
+        if (!cancelled) setBrandLoadState('ready');
+      } catch {
+        if (!cancelled) setBrandLoadState('failed');
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [loadBrandMaterials]);
 
-  const [state, dispatch] = useReducer(editorReducer, undefined, () => createEditorState());
+  const [state, applyAction] = useReducer(editorReducer, undefined, () => createEditorState());
+  const dispatch = useCallback((action: Parameters<typeof editorReducer>[1]) => {
+    if (takeoverRequested.current && action.type !== 'SELECT_LAYER' && action.type !== 'SET_EXPORTING') {
+      cancelAutoLayout();
+    }
+    applyAction(action);
+  }, [cancelAutoLayout]);
   // Raw setter: always go through `showNotice` so the dismiss timer is armed.
   const [notice, setNoticeState] = useState<Notice | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -319,10 +414,35 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * Kept as editor state rather than persisted: an unpersisted default means the
    * checkbox is impossible to leave in a surprising state across sessions.
    */
-  const [removeFirstImage, setRemoveFirstImage] = useState(true);
+  const [removeFirstImage, setRemoveFirstImage] = useState(() => !manualTakeover || parameters.get('removeFirst') !== '0');
 
   // ---- 智能排版 (template composition)
-  const [templateKey, setTemplateKey] = useState<string>(DEFAULT_TEMPLATE_KEY);
+  const {templateKey, options:templateOptions, select:setTemplateKey, parse:parseCurrentTemplate,
+    authorizeSelection, revision:templateRevision, refresh:refreshTemplates,
+    active:privateEntry, directory, ready:templatesReady, error:templateSyncError} = useCoverTemplates(!workflow);
+  const {publicDocument, canCache, authorize:authorizeArtwork} = useArtworkAccess(state, dispatch, directory);
+  const [workflowTemplate, setWorkflowTemplate] = useState<string | null>(null);
+  const templateRequested = useRef(false);
+  const recoveredLayoutOnly = useRef(false);
+  const requestTemplate = useCallback(async (materialCount: number, collageInsufficient = false) => {
+    if (!await refreshTemplates()) throw Error('模板目录已变化，请重新排版');
+    const entries = directory.catalog?.map(({key,name,parsed}) => {
+      const template = parsed.template!;
+      const minimum = template.studio ? minimumSources(template.studio) : template.rules.minPictures ?? 1;
+      return {key, name, minimum};
+    }) ?? packagedRotation;
+    const catalog = entries.filter(row => row.minimum <= materialCount).map(({key,name}) => ({key,name}));
+    const response = await chrome.runtime.sendMessage({
+      type:'workflow-template',sessionId,materialCount,collageInsufficient,catalog,
+    });
+    if (autoLayoutCancelled.current) return;
+    if (!response?.ok || typeof response.templateKey !== 'string' || response.templateKey.startsWith('private:') ||
+        !parseCurrentTemplate(response.templateKey).template)
+      throw Error(response?.error || '本轮模板不在当前编辑器中');
+    recoveredLayoutOnly.current = response.layoutOnly === true;
+    setTemplateKey(response.templateKey);
+    setWorkflowTemplate(response.templateKey);
+  }, [directory, parseCurrentTemplate, refreshTemplates, sessionId, setTemplateKey]);
   /*
     `heroId` / `boxId` 仍然是排版的两个入参，但**不再有手选入口**（10.18.4 起面板上
     没有主体/包装盒下拉框）：它们由 AI 的答案写入，AI 不可用时由标签启发式与面积兜底
@@ -343,14 +463,17 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * every two-slot template; a collage uses it so the three photos are three
    * different photos rather than whatever happened to be largest.
    */
-  const [visionSlots, setVisionSlots] = useState<Record<string, string>>({});
+  const [aiGeometry,setAiGeometry] = useState(true);
+  const geometryDecision = useRef<{key:string; answer:Promise<unknown>} | null>(null);
+  const visionSlots = useRef<Record<string, string>>({});
+  const visionFacts = useRef<NonNullable<VisionBinding['facts']>>({});
   /**
    * Model-suggested occupancy per picture slot (`slotId -> 0-1`).
    *
    * Kept next to `visionSlots` because it comes from the same answer and shares its
    * lifetime: a re-bind replaces both, and a cached binding restores both.
    */
-  const [visionFills, setVisionFills] = useState<Record<string, number>>({});
+  const visionFills = useRef<Record<string, number>>({});
   /**
    * Materials the model ruled out: they carry the shop's own frame watermark.
    *
@@ -388,12 +511,28 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * 切换下拉框后立刻重排会读到旧表（和 `visionSkippedRef` 同一个理由）。
    */
   const slotPicksRef = useRef<Record<string, string>>({});
+  const previousTemplate = useRef({key:templateKey, revision:templateRevision});
+  useEffect(() => {
+    const previous = previousTemplate.current;
+    previousTemplate.current = {key:templateKey, revision:templateRevision};
+    if (previous.key === templateKey && previous.revision === templateRevision) return;
+    slotPicksRef.current = {};
+    setSlotPicks({});
+    visionSlots.current = {};
+    visionFills.current = {};
+    visionFacts.current = {};
+    geometryDecision.current = null;
+    setNoticeState(null);
+    setBindNote(null);
+    setComposePlan(null);
+    if (templateKey) setComposeError(null);
+  }, [templateKey, templateRevision]);
   /**
    * 面板上要列出哪些图位：模板里能放图的那几个（主体 / 包装盒 / 其余 `closeup` 槽位）。
    * 文字区与衬板不在其中 —— 它们放不下一张照片，给个下拉框只会让人以为能换。
    */
   const pickSlots = useMemo(() => {
-    const template = parseTemplateByKey(templateKey).template;
+    const template = parseCurrentTemplate(templateKey).template;
     if (!template) return [];
     return pickableSlots(template).map((option) => ({
       slotId: option.slotId,
@@ -407,7 +546,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
               ? `图位 ${option.slotId}`
               : `图位 ${option.slotId}（${option.role}）`,
     }));
-  }, [templateKey]);
+  }, [parseCurrentTemplate, templateKey, templateRevision]);
   /**
    * 「这一版排版还没拍成 PNG」的请求标记。
    *
@@ -417,14 +556,6 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   const [pendingResultCache, setPendingResultCache] = useState(false);
   /** When the composed PNG was last written to the local cache (for the panel). */
   const [resultCachedAt, setResultCachedAt] = useState<number | null>(null);
-  /**
-   * What the automatic run is doing right now, for the panel's status line.
-   *
-   * The run spends most of its time waiting for cut-outs, and "正在排版…" only for a
-   * second. Without this the panel looked idle for 10+ seconds and the seller had no
-   * way to tell whether anything was happening.
-   */
-  const [autoPhase, setAutoPhase] = useState<'waiting' | 'binding' | 'composing' | 'done'>('waiting');
   /**
    * Whether the current selection was made by the user, and therefore gets drag
    * priority on the canvas (see `state/drag-owner.ts`).
@@ -448,30 +579,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    */
   const decodeWarnedRef = useRef<string | null>(null);
 
-  /** Templates are listed once: the registry is static data. */
-  const templateOptions = useMemo(
-    () =>
-      listTemplateKeys().map((key) => {
-        const parsed = parseTemplateByKey(key);
-        const id = parsed.template?.id ?? key;
-        return {
-          key,
-          id,
-          // 界面显示中文名（`TEMPLATE_TITLES`，按 id 记）；id 仍留着做 `title` 提示，
-          // 排查"下拉里那个是哪个模板"时不用去读 JSON。
-          title: templateTitle(id),
-          version: parsed.template?.version ?? '?',
-          status: parsed.template?.status ?? 'draft',
-        };
-      }),
-    [],
-  );
-
-  /** 当前模板的中文名（状态提示里用它，而不是 id）。 */
-  const currentTemplateTitle = useMemo(
-    () => templateTitle(parseTemplateByKey(templateKey).template?.id ?? templateKey),
-    [templateKey],
-  );
+  const currentTemplateTitle = templateOptions.find(option => option.key === templateKey)?.title ?? templateKey;
 
   /**
    * Show a notice, then let it clear itself.
@@ -600,6 +708,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
 
   const stageHandleRef = useRef<EditorStageHandle | null>(null);
   const hydratedRef = useRef(false);
+  const [canvasReady, setCanvasReady] = useState(false);
 
   // ---- remembered text style
   //
@@ -612,10 +721,6 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   // with state would re-render the whole stage on every field blur.
   const textStyleRef = useRef<TextStyleDefaults>({ ...DEFAULT_TEXT_STYLE });
   const textStyleTouchedRef = useRef(false);
-  /** Remembered placement of the auto-added code layer (see code-placement.ts). */
-  const codePlacementRef = useRef<CodePlacement>({ x: 400, y: 48, scale: 1 });
-  /** Id of the code layer this session auto-added; commits to it update the memory. */
-  const codeLayerIdRef = useRef<string | null>(null);
   /** Per-brand remembered logo placement (see logo-placement.ts). */
   const logoPlacementsRef = useRef<LogoPlacementMap>({});
   /**
@@ -635,10 +740,6 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       if (cancelled || textStyleTouchedRef.current) return;
       textStyleRef.current = loaded;
     });
-    void loadCodePlacement().then((placement) => {
-      if (cancelled) return;
-      codePlacementRef.current = placement;
-    });
     void loadLogoPlacements().then((placements) => {
       if (cancelled) return;
       logoPlacementsRef.current = placements;
@@ -654,13 +755,16 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * panel feel sticky for no benefit.
    */
   const rememberTextStyle = useCallback((style: Partial<TextStyleDefaults>) => {
+    if (!canCache()) return;
     const next = { ...textStyleRef.current, ...style };
     textStyleTouchedRef.current = true;
     textStyleRef.current = next;
     void saveTextDefaults(next);
-  }, []);
+  }, [canCache]);
 
   const document = state.history.present;
+  const compositionBase = state.privateArtwork && !(privateEntry && samePrivateRevision(privateEntry, state.privateArtwork.entry))
+    ? publicDocument : document;
 
   /** Non-null only while the current selection is a text layer. */
   const selectedTextLayer = useMemo(() => {
@@ -677,15 +781,16 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
 
   // ---- hydrate the persisted composition once the session is ready
   useEffect(() => {
-    if (loading || fatalError || hydratedRef.current) return;
+    if (loading || fatalError || !templatesReady || hydratedRef.current) return;
     hydratedRef.current = true;
+    const initialTemplate = parseCurrentTemplate(templateKey).template;
 
-    const productCode = session?.productCode;
+    const productCode = session?.productCode ? singleLineValue(session.productCode) : undefined;
     const codeAddedKey = sessionId ? `aiee:code-added:${sessionId}` : null;
     const alreadyThere =
       productCode !== undefined &&
       initialDocument.layers.some(
-        (layer) => layer.kind === 'text' && layer.text.trim() === productCode,
+        (layer) => layer.kind === 'text' && singleLineValue(layer.text) === productCode,
       );
 
     const hydrate = async () => {
@@ -704,12 +809,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
 
       const layers = [...initialDocument.layers];
       if (productCode !== undefined && !alreadyThere && !addedBefore) {
-        const codeLayer = createProductCodeTextLayer(
-          productCode,
-          textStyleRef.current,
-          codePlacementRef.current,
-        );
-        codeLayerIdRef.current = codeLayer.id;
+        const codeLayer = templateCodeLayer(productCode, measureTextWithCanvas(), initialTemplate);
         autoAddedLayerIdsRef.current.add(codeLayer.id);
         // Pushed last = top of the z-order, so nothing lands above the code.
         layers.push(codeLayer);
@@ -721,18 +821,14 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
           the first visit.
         */
         const index = layers.findIndex(
-          (layer) => layer.kind === 'text' && layer.text.trim() === productCode,
+          (layer) => layer.kind === 'text' && singleLineValue(layer.text) === productCode,
         );
         const codeLayer = index >= 0 ? layers[index] : undefined;
         if (index >= 0 && index !== layers.length - 1 && codeLayer) {
           layers.splice(index, 1);
           layers.push(codeLayer);
-          codeLayerIdRef.current = codeLayer.id;
-        autoAddedLayerIdsRef.current.add(codeLayer.id);
-        } else if (codeLayer) {
-          codeLayerIdRef.current = codeLayer.id;
-        autoAddedLayerIdsRef.current.add(codeLayer.id);
         }
+        if (codeLayer) autoAddedLayerIdsRef.current.add(codeLayer.id);
       }
 
       /*
@@ -765,15 +861,13 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
             productCode !== undefined
               ? layers.find(
                   (layer): layer is TextLayer =>
-                    layer.kind === 'text' && layer.text.trim() === productCode,
+                    layer.kind === 'text' && singleLineValue(layer.text) === productCode,
                 )
               : undefined;
-          const kitsLayer = createOnlyKitsTextLayer(
-            codeLayer,
-            textStyleRef.current,
-            codePlacementRef.current,
-            measureTextWithCanvas(),
-          );
+          const measure = measureTextWithCanvas();
+          const kitsLayer = codeLayer
+            ? createOnlyKitsTextLayer(codeLayer, undefined, undefined, measure)
+            : templateCodeLayer(ONLY_KITS_TEXT, measure, initialTemplate);
           autoAddedLayerIdsRef.current.add(kitsLayer.id);
           // Directly BELOW the code in the stack: the two are one block, so the
           // label should also lose the z-fight if the seller ever drags it up.
@@ -783,11 +877,12 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         }
       }
 
-      dispatch({ type: 'LOAD_DOCUMENT', document: { layers } });
+      applyAction({ type: 'LOAD_DOCUMENT', document: { ...initialDocument, layers } });
+      setCanvasReady(true);
     };
 
     void hydrate();
-  }, [loading, fatalError, initialDocument, session, sessionId]);
+  }, [loading, fatalError, initialDocument, session, sessionId, templatesReady, parseCurrentTemplate, templateKey]);
 
   /**
    * The product-code text layer's id, or null when this session has no code.
@@ -799,7 +894,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   const findCodeLayerId = useCallback((): string | null => {
     const code = session?.productCode;
     if (!code) return null;
-    return document.layers.find((layer) => layer.kind === 'text' && layer.text.trim() === code)?.id ?? null;
+    return document.layers.find((layer) => layer.kind === 'text' && singleLineValue(layer.text) === singleLineValue(code))?.id ?? null;
   }, [document, session]);
 
   /** `material-brand-<brandId>` → `<brandId>`; the placement memory is keyed by it. */
@@ -835,7 +930,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   // is appended on top and locked (see `createLogoLayer`).
   const brandAutoAppliedRef = useRef(false);
   useEffect(() => {
-    if (!hydratedRef.current || brandAutoAppliedRef.current) return;
+    if (!canvasReady || brandAutoAppliedRef.current || autoLayoutCancelled.current) return;
     if (brands.length === 0 || brandMaterials.length === 0) return;
     brandAutoAppliedRef.current = true;
 
@@ -877,15 +972,15 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     autoAddedLayerIdsRef.current.add(logoLayer.id);
     // Appended last = top of the z-order; `EditorStage` keeps brand layers above
     // the album art, the watermark and the code no matter what the stack says.
-    dispatch({ type: 'ADD_LAYER', layer: logoLayer });
-  }, [brands, brandMaterials, session, document, createLogoLayer, showNotice]);
+    applyAction({ type: 'ADD_LAYER', layer: logoLayer });
+  }, [canvasReady, brands, brandMaterials, session, document, createLogoLayer, showNotice]);
 
   // ---- persist the composition (small JSON, chrome.storage.local is fine)
   useEffect(() => {
-    if (!sessionId || !hydratedRef.current) return;
+    if (!sessionId || !canvasReady) return;
     const key = `aiee:doc:${sessionId}`;
-    void chrome.storage.local.set({ [key]: document });
-  }, [document, sessionId]);
+    void chrome.storage.local.set({ [key]: publicDocument });
+  }, [canvasReady, publicDocument, sessionId]);
 
   const materialUrlById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -1051,14 +1146,16 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * 旧条目自然命不中 —— 不需要维护"哪些操作要清缓存"这张表。
    */
   const resultKey = useMemo(() => {
+    if (state.privateArtwork) return null;
     const parts = paintFingerprintOf(
       document.layers,
       paintIdentityByMaterialId,
       watermark.layer,
       backgroundOf(document),
     );
+    if (document.postProcessing?.randomNoise) parts?.push(JSON.stringify(document.postProcessing));
     return parts ? hashKey(['result', ...parts]) : null;
-  }, [document.layers, paintIdentityByMaterialId, watermark.layer]);
+  }, [document, state.privateArtwork, paintIdentityByMaterialId, watermark.layer]);
 
   /**
    * Guess hero/box once, and re-guess only when the current choice disappeared.
@@ -1098,14 +1195,47 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * Shared by the manual button and the automatic run, so both obey exactly the same
    * rules; the only difference is where the material ids come from.
    */
-  const composeFor = useCallback(
-    async (heroMaterialId: string | null, boxMaterialId: string | null): Promise<CompositionPlan | null> => {
-      if (!heroMaterialId) {
-        setComposeError('未选择主体素材');
-        return null;
+  const planSelectedGeometry=useCallback(async (request:PlanRequest):Promise<CompositionPlan>=>{
+    if(!aiGeometry) return buildCompositionPlan(request);
+    const context=geometryContext(request);
+    const key=JSON.stringify([templateKey,templateRevision,context.base,[...context.picks],[...context.locked],context.assets.map(a=>[a.materialId,a.blobId,a.role,a.assetKind])]);
+    if(geometryDecision.current?.key!==key){
+      const answer=(async()=>{
+        const settings=await loadSettings();
+        const images=[];
+        for(const asset of context.assets){
+          const blob=await getBlob(asset.blobId);
+          if(!blob) throw new Error('独立布局缺少素材 '+asset.materialId);
+          images.push({label:asset.materialId,dataUrl:await blobToThumbnailDataUrl(blob)});
+        }
+        if(!await authorizeSelection()) throw new Error('模板更新或账号已切换，请重新生成');
+        return requestGeometryDecision(context,resolveVisionConfigs(settings.vision),images);
+      })();
+      geometryDecision.current={key,answer};
+    }
+    const pending=geometryDecision.current;
+    try{
+      const answer=await pending.answer;
+      let adjusted: PlanRequest;
+      try {
+        adjusted = applyGeometryDecision(request, context, answer);
+      } catch (invalidDecision) {
+        // A geometry suggestion may assign a figure to a missing package slot.
+        // Keep the validated bindings and let the original template handle missing assets.
+        const plan = await buildCompositionPlan(request);
+        plan.warnings.unshift({code:'studio_layout',message:'AI 微调方案不符合模板，已按原模板排版：' + messageOf(invalidDecision)});
+        return plan;
       }
+      return buildCompositionPlan(adjusted);
+    }catch(error){
+      if(geometryDecision.current===pending) geometryDecision.current=null;
+      throw error;
+    }
+  },[aiGeometry,authorizeSelection,templateKey,templateRevision]);
 
-      const parsed = parseTemplateByKey(templateKey);
+  const composeFor = useCallback(
+    async (heroMaterialId: string | null, boxMaterialId: string | null, assessCollage = false, variant = 1): Promise<CompositionPlan | null> => {
+      const parsed = parseCurrentTemplate(templateKey);
       if (!parsed.template) {
         setComposeError(
           `模板校验失败：${parsed.issues.map((issue) => `${issue.path || '<root>'} ${issue.message}`).join('；')}`,
@@ -1118,131 +1248,31 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         `resolveSlotPicks` 是纯函数（有单测），认不出的槽位 id 只忽略、不报错 ——
         换过模板之后留下的过期 id 不该让整次排版失败。
       */
-      const pickPlan = resolveSlotPicks({ template: parsed.template, picks: slotPicksRef.current });
-      const effectiveHeroId = pickPlan.heroMaterialId ?? heroMaterialId;
-      const effectiveBoxId = pickPlan.boxMaterialId ?? boxMaterialId;
-
-      const heroMaterial = cutouts.find((material) => material.id === effectiveHeroId);
-      if (!heroMaterial) {
-        setComposeError('找不到主体素材');
-        return null;
-      }
-      const boxMaterial = effectiveBoxId
-        ? cutouts.find((material) => material.id === effectiveBoxId) ?? null
-        : null;
-      const heroProfile = await profileFor(heroMaterial);
-      const boxProfile = boxMaterial ? await profileFor(boxMaterial) : null;
-      /*
-        Candidates for the automatic picks (stand-in photo, collage slots). Filtered
-        through the ref as well as the state-backed list — see the comment on
-        `visionSkippedRef`: within one automatic run the state update is not in this
-        closure yet, and a framed photo in a collage slot is exactly the case this
-        exclusion exists for.
-      */
-      const skippedNow = visionSkippedRef.current;
-      const layoutCandidates =
-        skippedNow.length === 0
-          ? bindCandidates
-          : bindCandidates.filter((candidate) => !skippedNow.includes(candidate.materialId));
-      // Only look for a stand-in photo when there is no package material: the
-      // fallback ladder lives in the template, so the panel does not decide it.
-      const secondaryCandidate = boxMaterial
-        ? null
-        : pickSecondary(layoutCandidates, [effectiveHeroId, effectiveBoxId]);
-      const secondaryMaterial = secondaryCandidate
-        ? cutouts.find((material) => material.id === secondaryCandidate.materialId) ?? null
-        : null;
-      const secondaryProfile = secondaryMaterial ? await profileFor(secondaryMaterial) : null;
-
-      /*
-        Collage slots: the template may want more photos than hero + package.
-
-        Which photo lands in「背面」is a judgement, so the AI's picks win and the
-        rest is filled by area (see `selectSupportMaterials`). Whatever is left over
-        is simply not placed — a missing slot is a red reason line, not a broken
-        layout, and never a duplicate photo.
-      */
-      const supportSlots = supportSlotsOf(parsed.template);
-      const supports: Array<{ slotId: string; material: PlannerMaterial }> = [];
-      const pickedBySlot = new Map(pickPlan.supports.map((entry) => [entry.slotId, entry.materialId]));
-      if (supportSlots.length > 0) {
-        const assignments = selectSupportMaterials({
-          slots: supportSlots,
-          candidates: layoutCandidates,
-          usedIds: [effectiveHeroId, effectiveBoxId],
-          preference: visionSlots,
+      if (parsed.template.studio) {
+        const sources = await prepareStudioSources({
+          definition: parsed.template.studio, materials, cutouts, facts:visionFacts.current,
+          picks:slotPicksRef.current, preferred:visionSlots.current, skipped:visionSkippedRef.current,
+          heroId:heroMaterialId, boxId:boxMaterialId, profileFor,
         });
-        for (const assignment of assignments) {
-          // 用户点过名的槽位不吃自动结果（否则"换了又自己换回来"）。
-          if (pickedBySlot.has(assignment.slotId)) continue;
-          const material = cutouts.find((entry) => entry.id === assignment.materialId);
-          if (!material) continue;
-          supports.push({
-            slotId: assignment.slotId,
-            material: {
-              materialId: material.id,
-              blobId: material.blobId,
-              kind: 'cutout',
-              profile: await profileFor(material),
-              label: material.label,
-            },
-          });
-        }
+        const primary = sources.hero ?? sources.materials[0];
+        if (!primary) throw new Error(parsed.template.id+' 没有可用商品素材');
+        return planSelectedGeometry({template:parsed.template,hero:primary,studioMaterials:sources.materials,
+          slotBindings:sources.bindings,sceneOriginal:sources.sceneOriginal,modelCode:session?.productCode,measure:measureTextWithCanvas(),variant});
       }
-      /*
-        点名过的其余图位（含装饰背景、细节图）：手工意图优先于去重 ——
-        用户说"这两格都用这张"就照办，`allow_source_reuse` 管的是自动路径。
-      */
-      for (const entry of pickPlan.supports) {
-        if (supports.some((placed) => placed.slotId === entry.slotId)) continue;
-        const material = cutouts.find((candidate) => candidate.id === entry.materialId);
-        if (!material) continue;
-        supports.push({
-          slotId: entry.slotId,
-          material: {
-            materialId: material.id,
-            blobId: material.blobId,
-            kind: 'cutout',
-            profile: await profileFor(material),
-            label: material.label,
-          },
-        });
-      }
-
-      const plan = buildCompositionPlan({
+      const sources=await prepareEditorMaterials({
+        template:parsed.template, cutouts, facts:visionFacts.current, picks:slotPicksRef.current, preferred:visionSlots.current,
+        skipped:visionSkippedRef.current, heroId:heroMaterialId,boxId:boxMaterialId,profileFor,
+      });
+      const plan = await planSelectedGeometry({
+        ...sources,
+        slotBindings:slotPicksRef.current,
+        variant,
         template: parsed.template,
-        hero: {
-          materialId: heroMaterial.id,
-          blobId: heroMaterial.blobId,
-          kind: 'cutout',
-          profile: heroProfile,
-          label: heroMaterial.label,
-        },
-        box:
-          boxMaterial && boxProfile
-            ? {
-                materialId: boxMaterial.id,
-                blobId: boxMaterial.blobId,
-                kind: 'cutout',
-                profile: boxProfile,
-                label: boxMaterial.label,
-              }
-            : null,
-        secondary:
-          secondaryMaterial && secondaryProfile
-            ? {
-                materialId: secondaryMaterial.id,
-                blobId: secondaryMaterial.blobId,
-                kind: 'cutout',
-                profile: secondaryProfile,
-                label: secondaryMaterial.label,
-              }
-            : null,
         modelCode: session?.productCode ?? null,
         measure: measureTextWithCanvas(),
-        seed: session?.productCode ?? sessionId ?? '',
-        ...(supports.length > 0 ? { supports } : {}),
-        ...(Object.keys(visionFills).length > 0 ? { fills: visionFills } : {}),
+        seed: variant === 1 ? session?.productCode ?? sessionId ?? '' : `${session?.productCode ?? sessionId ?? ''}:${variant}`,
+
+        ...(Object.keys(visionFills.current).length > 0 ? { fills: visionFills.current } : {}),
       });
 
       /*
@@ -1252,7 +1282,9 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         把它当成品上架。宁可不画，把原因写在红色提示里。
       */
       const minPictures = parsed.template.rules.minPictures ?? 1;
-      if (plan.images.length < minPictures) {
+      // The workflow inspects this candidate before applying it; a one-source
+      // white collage advances to the next eligible template in the same round.
+      if (plan.images.length < minPictures && !assessCollage) {
         const reason =
           plan.warnings.find((entry) => entry.code === 'not_enough_pictures')?.message ??
           `这个版面至少要 ${minPictures} 张图，当前只有 ${plan.images.length} 张`;
@@ -1261,8 +1293,15 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       }
       return plan;
     },
-    [bindCandidates, cutouts, profileFor, session, sessionId, templateKey, visionFills, visionSlots],
+    [bindCandidates, cutouts, materials, parseCurrentTemplate, planSelectedGeometry, profileFor, session, sessionId, templateKey, templateRevision],
   );
+
+  const composeSelected = useCallback(async (hero: string | null, box: string | null, assessCollage = false) => {
+    geometryDecision.current=null;
+    const plan = await composeFor(hero, box, assessCollage);
+    if (plan && !await authorizeSelection()) throw new Error('模板已更新或账号已切换，请重新生成');
+    return plan;
+  }, [authorizeSelection, composeFor]);
 
   /** One dispatch = one history entry, so a single Ctrl+Z restores the canvas. */
   const applyComposedPlan = useCallback((plan: CompositionPlan) => {
@@ -1274,7 +1313,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     */
     const layers = [
       ...planLayers,
-      ...carriedLayers(plan, document.layers, session?.productCode, measureTextWithCanvas()),
+      ...carriedLayers(plan, compositionBase.layers, session?.productCode, measureTextWithCanvas()),
     ];
     /*
       Select the hero on the way in, so the transformer lands on the subject instead
@@ -1289,16 +1328,19 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     const hero = [...planLayers]
       .reverse()
       .find((layer) => layer.kind !== 'text' && layer.kind !== 'plate');
-    dispatch({
+    applyAction({
       type: 'APPLY_PLAN',
+      keepCurrentBrands: true,
+      privateEntry,
       layers,
       selectLayerId: hero?.id ?? null,
       // 模板自己声明了底色就一起换；没声明时保留当前文档背景。
       ...(plan.canvas.background ? { background: plan.canvas.background } : {}),
+      postProcessing: plan.postProcessing,
     });
     setSelectionIsExplicit(false);
     setComposePlan(plan);
-  }, [document, session]);
+  }, [compositionBase, privateEntry, session]);
 
   /**
    * Ask the model which material is the hero and which is the packaging.
@@ -1325,14 +1367,16 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
           the answer is allowed to invalidate it.
         */
         model: configs[0]?.model ?? '',
-      });
+      }) + (templateKey === LEGACY_DEFAULT_KEY && !templateRevision ? '' : ':' + templateKey + (templateRevision ? ':' + templateRevision : ''));
 
-      if (!options?.force) {
+      const privateTemplate = templateKey.startsWith('private:');
+      if (!privateTemplate && !options?.force) {
         const cached = await composeCache.getBinding(bindingKey).catch(() => null);
         const resolved = cached ? resolveCachedBinding(cached, identityByMaterialId) : null;
         if (resolved) {
-          setVisionSlots(resolved.slotMaterialIds);
-          setVisionFills(resolved.fills);
+          visionSlots.current = resolved.slotMaterialIds;
+          visionFacts.current = resolved.facts??{};
+          visionFills.current = resolved.fills;
           visionSkippedRef.current = resolved.skippedIds;
           setVisionSkipped(resolved.skippedIds);
           return resolved;
@@ -1342,8 +1386,11 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       const candidates: Array<{ materialId: string; label: string; dataUrl: string }> = [];
       // Selection happens BEFORE decoding: picking the six worth sending is cheap
       // (labels only), and thumbnailing a dropped material would be wasted work.
+      const parsedTemplate = parseCurrentTemplate(templateKey).template;
+      const originals = parsedTemplate?.studio?.slots.some(slot => slot.photo_panel)
+        ? new Map(materials.filter(m => m.kind === 'original').map(m => [m.imageId, m])) : undefined;
       for (const material of selectVisionCandidates(cutouts)) {
-        const blob = await getBlob(material.blobId);
+        const blob = await getBlob(originals?.get(material.imageId)?.blobId ?? material.blobId);
         if (!blob) continue;
         candidates.push({
           materialId: material.id,
@@ -1356,7 +1403,6 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       // The collage slots of the CURRENT template. Asking for them in the same
       // request is what makes「背面 / 正面 / 动作」possible at all — no label or
       // aspect ratio tells a rear shot from a front one.
-      const parsedTemplate = parseTemplateByKey(templateKey).template;
       const slots = parsedTemplate ? supportSlotsOf(parsedTemplate) : [];
       const heroSlotId = parsedTemplate?.slots.find((slot) => slot.role === 'hero')?.id;
 
@@ -1367,10 +1413,12 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         ...(heroSlotId ? { heroSlotId } : {}),
       });
       if (!binding) return null;
-      setVisionSlots(binding.slotMaterialIds);
-      setVisionFills(binding.fills);
+      visionSlots.current = binding.slotMaterialIds;
+      visionFacts.current = binding.facts??{};
+      visionFills.current = binding.fills;
       visionSkippedRef.current = binding.skippedIds;
       setVisionSkipped(binding.skippedIds);
+      if (privateTemplate) return binding;
       const heroIdentity = binding.heroId ? identityByMaterialId.get(binding.heroId) ?? '' : '';
       const slotIdentities: Record<string, string> = {};
       for (const [slotId, materialId] of Object.entries(binding.slotMaterialIds)) {
@@ -1384,6 +1432,10 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       void composeCache
         .putBinding(bindingKey, {
           hero: heroIdentity,
+          facts: Object.fromEntries(Object.entries(binding.facts??{}).flatMap(([id,facts])=>{
+            const identity=identityByMaterialId.get(id);
+            return identity?[[identity,facts]]:[];
+          })),
           box: binding.boxId ? identityByMaterialId.get(binding.boxId) ?? null : null,
           ...(Object.keys(slotIdentities).length > 0 ? { slots: slotIdentities } : {}),
           ...(Object.keys(binding.fills).length > 0 ? { fills: binding.fills } : {}),
@@ -1394,7 +1446,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         .catch(() => undefined);
       return binding;
     },
-    [composeCache, cutouts, identityByMaterialId, session, templateKey],
+    [composeCache, cutouts, materials, identityByMaterialId, parseCurrentTemplate, session, templateKey, templateRevision],
   );
 
   /**
@@ -1410,6 +1462,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    */
   const handleCompose = useCallback(
     async (options?: { forceVision?: boolean }): Promise<void> => {
+      if (takeoverRequested.current) cancelAutoLayout();
       setComposeBusy(true);
       setComposeError(null);
       // 识别结论要当场用上：state 要等下一次渲染，这次排版还在闭包里。
@@ -1422,6 +1475,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       */
       const identify = cutouts.length > 0;
       try {
+        if (!await authorizeSelection()) throw new Error('版式已更新或账号已切换，请重新选择模板');
         if (identify) {
           setVisionBusy(true);
           try {
@@ -1470,7 +1524,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
           }
         }
 
-        const plan = await composeFor(hero, box);
+        const plan = await composeSelected(hero, box);
         if (!plan) return;
         applyComposedPlan(plan);
         setPendingResultCache(true);
@@ -1491,9 +1545,11 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     },
     [
       applyComposedPlan,
+      authorizeSelection,
+      cancelAutoLayout,
       bindVisionRoles,
       boxId,
-      composeFor,
+      composeSelected,
       currentTemplateTitle,
       cutouts.length,
       heroId,
@@ -1517,22 +1573,29 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    */
   const handleSlotPick = useCallback(
     (slotId: string, materialId: string | null): void => {
+      if (takeoverRequested.current) cancelAutoLayout();
       const next = { ...slotPicksRef.current };
       if (materialId) next[slotId] = materialId;
       else delete next[slotId];
       slotPicksRef.current = next;
       setSlotPicks(next);
 
-      const template = parseTemplateByKey(templateKey).template;
+      const template = parseCurrentTemplate(templateKey).template;
       const plan = template ? resolveSlotPicks({ template, picks: next }) : null;
       const hero = plan?.heroMaterialId ?? heroId;
       if (!hero) {
         setComposeError('还没有可用主体：先点「生成主图」，再手工换素材');
         return;
       }
-      void composeFor(hero, plan?.boxMaterialId ?? boxId);
+      void (async () => {
+        if (!await authorizeSelection()) return;
+        const composed = await composeFor(hero, plan?.boxMaterialId ?? boxId);
+        if (!composed || !await authorizeSelection() || slotPicksRef.current !== next) return;
+        applyComposedPlan(composed);
+        setPendingResultCache(true);
+      })().catch(error => setComposeError(messageOf(error)));
     },
-    [boxId, composeFor, heroId, templateKey],
+    [applyComposedPlan, authorizeSelection, boxId, cancelAutoLayout, composeFor, heroId, parseCurrentTemplate, templateKey],
   );
 
   /**
@@ -1542,12 +1605,14 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * 只会变成"过期 id" —— 解析层会忽略，但面板上会显示成一个改了却没效果的格子。
    */
   const handleTemplateChange = useCallback((key: string): void => {
+    if (workflow) return;
+    if (takeoverRequested.current) cancelAutoLayout();
     setTemplateKey(key);
-    const template = parseTemplateByKey(key).template;
+    const template = parseCurrentTemplate(key).template;
     const next = template ? prunePicks(slotPicksRef.current, template) : {};
     slotPicksRef.current = next;
     setSlotPicks(next);
-  }, []);
+  }, [cancelAutoLayout, parseCurrentTemplate, setTemplateKey, workflow]);
 
   // ---- 自动排版：打开编辑器就出图，不用点
   //
@@ -1562,21 +1627,28 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * Read during render so the effect sees the current value, and mirrored into a ref
    * because the async run must re-check it after the AI call without a stale closure.
    */
-  const foreignLayerCount = countForeignLayers(document.layers, autoAddedLayerIdsRef.current);
+  const foreignLayerCount = countForeignLayers(document.layers, autoAddedLayerIdsRef.current, workflowCanvas);
   const foreignLayerCountRef = useRef(0);
   foreignLayerCountRef.current = foreignLayerCount;
 
   useEffect(() => {
     if (loading || fatalError) return;
     const grace = window.setTimeout(() => setAutoGraceElapsed(true), AUTO_COMPOSE_GRACE_MS);
-    const giveUp = window.setTimeout(() => setAutoGiveUpElapsed(true), AUTO_COMPOSE_GIVE_UP_MS);
+    const giveUp = startPreparationDeadline(() => setAutoGiveUpElapsed(true), AUTO_COMPOSE_GIVE_UP_MS);
+    cutoutDeadline.current = giveUp;
     return () => {
       window.clearTimeout(grace);
-      window.clearTimeout(giveUp);
+      giveUp.stop();
     };
   }, [loading, fatalError]);
 
+  useEffect(() => {
+    deadline.current?.setPaused(windowPaused);
+    cutoutDeadline.current?.setPaused(windowPaused);
+  }, [windowPaused, loading, fatalError, workflow]);
+
   const runAutoCompose = useCallback(async () => {
+    let retryLayout = false;
     setComposeBusy(true);
     setComposeError(null);
 
@@ -1587,10 +1659,15 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     let box = heroId ? boxId : heuristic.boxId;
 
     try {
+      if (!await authorizeSelection()) throw new Error('版式已更新或账号已切换，请重新选择模板');
+      if (autoLayoutCancelled.current) return;
+      visionSlots.current = {};
+      visionFills.current = {};
       setAutoPhase('binding');
       setVisionBusy(true);
       try {
         const binding = await bindVisionRoles();
+        if (autoLayoutCancelled.current) return;
         if (binding) {
           hero = binding.heroId;
           box = binding.boxId;
@@ -1609,14 +1686,20 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       }
 
       // The seller may have started editing while the model was thinking.
-      if (foreignLayerCountRef.current > 0) {
+      if (autoLayoutCancelled.current || foreignLayerCountRef.current > 0) {
         setBindNote('画布已被改动，已取消自动排版');
         return;
       }
 
-      const plan = await composeFor(hero, box);
-      if (!plan) return;
-      if (foreignLayerCountRef.current > 0) {
+      const assessCollage = workflowCanvas && isWhiteCollage(workflowTemplate);
+      const plan = await composeSelected(hero, box, assessCollage);
+      if (!plan || autoLayoutCancelled.current) return;
+      if (assessCollage && new Set(plan.images.map(image => image.materialId)).size < 2) {
+        await requestTemplate(1, true);
+        retryLayout = true;
+        return;
+      }
+      if (autoLayoutCancelled.current || foreignLayerCountRef.current > 0) {
         setBindNote('画布已被改动，已取消自动排版');
         return;
       }
@@ -1631,27 +1714,53 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
           : { kind: 'ok', text: '已自动生成主图（Ctrl+Z 可整体撤销）' },
       );
     } catch (error) {
+      if (autoLayoutCancelled.current) return;
       const message = messageOf(error);
       setComposeError(message);
       showNotice({ kind: 'error', text: `自动排版失败：${message}` });
     } finally {
-      autoComposeRef.current = 'done';
-      setAutoPhase('done');
+      if (autoLayoutCancelled.current) retryLayout = false;
+      autoComposeRef.current = retryLayout ? 'idle' : 'done';
+      setAutoPhase(retryLayout ? 'waiting' : 'done');
       setComposeBusy(false);
     }
   }, [
-    applyComposedPlan,
+    workflowCanvas, workflowTemplate, requestTemplate, applyComposedPlan, authorizeSelection,
     bindCandidates,
     bindVisionRoles,
     boxId,
-    composeFor,
+    composeSelected,
     heroId,
     showNotice,
   ]);
 
   useEffect(() => {
-    if (autoComposeRef.current !== 'idle' || composeBusy) return;
+    if (!canvasReady || !templatesReady || autoLayoutCancelled.current || autoComposeRef.current !== 'idle' || composeBusy) return;
 
+    if (windowPaused || (workflowCanvas && (progress.waiting || progress.active || (workflow && workflowStarted.current)))) return;
+    if (!templateKey) {
+      setComposeError('没有可用的公共版式，请刷新模板或手动选择');
+      setAutoPhase('done');
+      autoComposeRef.current = 'done';
+      return;
+    }
+    if (workflowCanvas && workflowTemplate && workflowTemplate !== templateKey) {
+      templateRequested.current = false;
+      setWorkflowTemplate(null);
+      return;
+    }
+    if (workflowCanvas && cutouts.length > 0 && !workflowTemplate) {
+      if (!loading && !templateRequested.current && (!workflow || !progress.failed)) {
+        templateRequested.current = true;
+        void requestTemplate(new Set(cutouts.map(material => material.imageId)).size).catch(error => {
+          templateRequested.current = false;
+          if (takeoverRequested.current) {
+            if (!autoLayoutCancelled.current) setWorkflowTemplate(templateKey);
+          } else reportPreparationFailure(messageOf(error));
+        });
+      }
+      return;
+    }
     const step = autoComposeStep({
       hydrated: hydratedRef.current,
       existingLayerCount: foreignLayerCount,
@@ -1695,8 +1804,10 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       waiting: progress.waiting,
     });
     autoComposeRef.current = 'running';
-    void runAutoCompose();
+    const start = performance.now();
+    void runAutoCompose().finally(() => reportTime('compose',start));
   }, [
+    canvasReady, templatesReady, workflowCanvas, workflowTemplate, templateKey, requestTemplate, reportPreparationFailure, workflow, windowPaused, loading, progress.failed,
     autoGiveUpElapsed,
     autoGraceElapsed,
     composeBusy,
@@ -1705,6 +1816,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     progress.active,
     progress.waiting,
     runAutoCompose,
+    reportTime,
     showNotice,
   ]);
 
@@ -1717,6 +1829,8 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * reader user needs to hear.
    */
   const composeStatus = useMemo((): string | null => {
+    if (manualTakeover && autoLayoutCancelled.current) return null;
+    if (workflow && manualReason && !takeoverRequested.current) return '自动换图已停止：' + manualReason;
     if (autoPhase === 'binding') return 'AI 正在识别素材角色…';
     if (autoPhase === 'composing') return '正在按模板排版…';
     if (autoPhase === 'done') return null;
@@ -1730,35 +1844,54 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       return `等待剩余抠图：${settled}/${progress.total}（进行中 ${progress.active}，排队 ${progress.waiting}）`;
     }
     return '素材就绪，准备排版…';
-  }, [autoPhase, cutouts.length, progress]);
+  }, [autoPhase, cutouts.length, progress, workflow, manualReason, manualTakeover]);
 
-  /**
-   * Local uploads (picker or clipboard) are persisted into the session record
-   * first and only then handed to the cutout queue — that ordering is what makes
-   * them survive a refresh.
-   *
-   * Uploads deliberately do NOT land on the canvas: the material panel is the
-   * place where the user decides which picture to compose with.
-   */
+  const takeOver = useCallback((paste: boolean) => {
+    if (takeoverRequest.current) return takeoverRequest.current;
+    takeoverRequested.current = true;
+    workflowStarted.current = true;
+    deadline.current?.stop();
+    resumeDraft.current = false;
+    retainedPng.current = null;
+    setManualReason('已切换至手动编辑');
+    const request = reportWorkflow(paste ? 'workflow-paste-manual' : 'workflow-open-manual').then(() => {
+      const address = new URL(window.location.href);
+      address.searchParams.delete('workflow');
+      address.searchParams.set('manual','1');
+      address.searchParams.set('removeFirst',removeFirstImage ? '1' : '0');
+      window.history.replaceState(null,'',address.href);
+      setManualTakeover(true);
+      setManualReason('');
+    }).catch(error => {
+      takeoverRequested.current = false;
+      setManualReason(messageOf(error));
+      throw error;
+    }).finally(() => { takeoverRequest.current = null; });
+    takeoverRequest.current = request;
+    return request;
+  }, [removeFirstImage, reportWorkflow]);
+
   const handleUpload = useCallback(
-    async (files: File[]) => {
-      if (files.length === 0) return;
+    async (files: File[], fromClipboard = false) => {
+      if (!files.length) return;
       try {
-        const outcome = await addUploadedImages(files);
-        if (!outcome) return;
-        showNotice(describeUploadOutcome(outcome));
+        if (fromClipboard) {
+          if (filling) throw Error('回填正在进行中，请等待回填结束');
+          cancelAutoLayout();
+          if (workflow) await takeOver(true);
+        } else if (takeoverRequested.current) cancelAutoLayout();
+        const outcome = await addUploadedImages(files, fromClipboard ? handleAddMaterial : undefined);
+        if (outcome) showNotice(describeUploadOutcome(outcome));
       } catch (error) {
-        // Reached only when persisting the record itself failed.
         showNotice({ kind: 'error', text: `添加图片失败：${messageOf(error)}` });
       }
     },
-    [addUploadedImages],
+    [addUploadedImages, cancelAutoLayout, filling, handleAddMaterial, takeOver, showNotice, workflow],
   );
 
-  // Pasting a screenshot is just a second entry point into the same path.
   usePasteImages({
-    enabled: !loading && !fatalError,
-    onPaste: (files) => void handleUpload(files),
+    enabled: canvasReady && !fatalError,
+    onPaste: (files) => void handleUpload(files, true),
   });
 
   /**
@@ -1775,24 +1908,11 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   const handleCommitLayer = useCallback(
     (layerId: string, patch: LayerPatch) => {
       dispatch({ type: 'COMMIT_LAYER', layerId, patch });
+      if (!canCache()) return;
       const style = pickTextStyle(patch);
       if (style) rememberTextStyle(style);
 
-      // Moving / resizing the auto-added code layer updates its remembered
-      // placement, so the next session's code starts where this one ended.
-      if (layerId === codeLayerIdRef.current && (patch.x !== undefined || patch.y !== undefined || patch.scale !== undefined)) {
-        const layer = findLayer(document, layerId);
-        if (layer) {
-          codePlacementRef.current = {
-            x: patch.x ?? layer.x,
-            y: patch.y ?? layer.y,
-            scale: patch.scale ?? layer.scale,
-          };
-          void saveCodePlacement(codePlacementRef.current);
-        }
-      }
-
-      // Same for a brand logo: once the seller unlocks it and drags / resizes it
+      // Once the seller unlocks a brand logo and drags / resizes it
       // somewhere, that spot is remembered for this brand alone.
       const moved = patch.x !== undefined || patch.y !== undefined || patch.scale !== undefined;
       if (moved) {
@@ -1811,7 +1931,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         }
       }
     },
-    [brandIdOf, document, rememberTextStyle],
+    [brandIdOf, canCache, document, rememberTextStyle],
   );
 
   /**
@@ -1863,10 +1983,11 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   /** Back to the factory style: the current layer *and* the stored preference. */
   const handleResetTextStyle = useCallback((layerId: string) => {
     dispatch({ type: 'COMMIT_LAYER', layerId, patch: { ...DEFAULT_TEXT_STYLE } });
+    if (!canCache()) return;
     textStyleTouchedRef.current = true;
     textStyleRef.current = { ...DEFAULT_TEXT_STYLE };
     void clearTextDefaults();
-  }, []);
+  }, [canCache]);
 
   const handleSelect = useCallback((layerId: string | null) => {
     dispatch({ type: 'SELECT_LAYER', layerId });
@@ -1943,15 +2064,10 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   // ---- keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        if (event.shiftKey) handleRedo();
-        else handleUndo();
-        return;
-      }
+      if (handleHistoryShortcut(event, handleUndo, handleRedo)) return;
+      if (event.defaultPrevented || event.isComposing) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input,textarea,select,[contenteditable],[role="textbox"]')) return;
       if ((event.key === 'Delete' || event.key === 'Backspace') && state.selectedLayerId) {
         event.preventDefault();
         handleDeleteLayer(state.selectedLayerId);
@@ -1993,6 +2109,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     }
 
     const blob = await exportStageToPng(stage, {
+      postProcessing: document.postProcessing,
       // No `previewScale` here on purpose: the exporter derives the ratio from the
       // stage's own pixel size. Passing the visual scale made it invert a value that
       // was itself derived from that size, and the extra rounding produced 799x799
@@ -2009,7 +2126,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     }
 
     return { blob, dataUrl: await blobToDataUrl(blob), filename: buildExportFileName() };
-  }, [showNotice]);
+  }, [showNotice, document.postProcessing]);
 
   /**
    * Photograph the composition that is on screen, once, into the local cache.
@@ -2023,7 +2140,11 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
    * that cannot be written must never look like a broken 生成主图.
    */
   useEffect(() => {
-    if (!pendingResultCache || state.exporting) return;
+    if (workflow || !pendingResultCache || state.exporting) return;
+    if (!canCache()) {
+      setPendingResultCache(false);
+      return;
+    }
     const pictures = document.layers.filter(
       (layer): layer is ImageLayer => layer.kind !== 'text' && layer.kind !== 'plate',
     );
@@ -2060,7 +2181,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     void (async () => {
       try {
         const composed = await composePng();
-        if (!composed) return;
+        if (!composed || !canCache()) return;
         await composeCache.putResult(key, composed.blob);
         setResultCachedAt(Date.now());
       } catch (error) {
@@ -2072,7 +2193,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         console.warn('[AIEE] 成品图没写进本地缓存：', error);
       }
     })();
-  }, [composeCache, composePng, document.layers, imageForLayer, pendingResultCache, resultKey, state.exporting]);
+  }, [canCache, composeCache, composePng, document.layers, imageForLayer, pendingResultCache, resultKey, state.exporting]);
 
   /**
    * 当前画布的成品缓存键（没有图片图层时为 null）。
@@ -2126,9 +2247,10 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
 
   /** Hand out the cached PNG without re-rendering or touching the canvas. */
   const handleDownloadCached = useCallback(async () => {
-    if (!currentResultKey) return;
+    if (!currentResultKey || !canCache()) return;
     try {
       const blob = await composeCache.readResultBlob(currentResultKey);
+      if (!canCache()) return;
       if (!blob) {
         showNotice({ kind: 'error', text: '缓存里的成品图已不在，重新生成一次即可' });
         setCachedResultAt(null);
@@ -2139,7 +2261,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     } catch (error) {
       showNotice({ kind: 'error', text: `读取缓存失败：${messageOf(error)}` });
     }
-  }, [composeCache, currentResultKey, showNotice]);
+  }, [canCache, composeCache, currentResultKey, showNotice]);
 
   const handleClearCache = useCallback(async () => {
     try {
@@ -2152,15 +2274,25 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     }
   }, [composeCache, showNotice]);
 
-  const handleExport = useCallback(async () => {
+  const handleExport = useCallback(async (portrait: boolean) => {
     let composed: Awaited<ReturnType<typeof composePng>> = null;
+    let attemptedDownload = false;
     dispatch({ type: 'SET_EXPORTING', exporting: true });
 
     try {
-      composed = await composePng();
-      if (!composed) return;
+      if (!await authorizeArtwork()) throw new Error('当前账号无法导出这张主图');
+      const square = await composePng();
+      if (!square) return;
+      if (portrait) {
+        const blob = await portraitFromSquare(square.blob);
+        composed = {blob, dataUrl:await blobToDataUrl(blob), filename:square.filename.replace(/\.png$/i, '-750x1000.png')};
+      } else {
+        composed = square;
+      }
 
       const payload: ExportInput = { dataUrl: composed.dataUrl, filename: composed.filename };
+      if (!await authorizeArtwork()) throw new Error('主图已变化或当前账号无法导出');
+      attemptedDownload = true;
       const response = await sendToBackground<{ downloadId: number; filename: string }>({
         type: 'DOWNLOAD_COMPOSITE',
         requestId: createRequestId('download'),
@@ -2169,10 +2301,10 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       if (!response?.ok) {
         throw new AppError(ErrorCode.UNKNOWN, response?.error?.message ?? '下载失败');
       }
-      showNotice({ kind: 'ok', text: `已下载 ${composed.filename}（800×800 白底 PNG）` });
+      showNotice({ kind: 'ok', text: `已下载 ${composed.filename}（${portrait ? '750×1000' : '800×800'} PNG）` });
     } catch (error) {
       // A failed export must never clear the canvas.
-      if (composed) {
+      if (attemptedDownload && composed && await authorizeArtwork()) {
         try {
           await downloadBlobInPage(composed.blob, composed.filename);
           showNotice({ kind: 'ok', text: `已通过页面下载 ${composed.filename}` });
@@ -2185,7 +2317,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     } finally {
       dispatch({ type: 'SET_EXPORTING', exporting: false });
     }
-  }, [composePng, showNotice]);
+  }, [authorizeArtwork, composePng, showNotice]);
 
   /**
    * Offer the composed PNG to the product page as a NEW slot image.
@@ -2204,13 +2336,17 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
     // early return (canvas not ready, an oversized PNG) settles at once, so it
     // still closes on the 10 s mark — while a fill that really runs holds the
     // close off until it is done.
-    startAutoClose();
+    if (workflow && takeoverRequested.current) return;
+    if (manualTakeover) cancelAutoLayout();
+    if (!workflow && !manualTakeover) startAutoClose();
     setFilling(true);
     dispatch({ type: 'SET_EXPORTING', exporting: true });
 
     try {
-      const composed = await composePng();
-      if (!composed) return;
+      if (!await authorizeArtwork()) throw new Error('当前账号无法回填这张主图');
+      const composed = retainedPng.current ?? await composePng();
+      if (workflow && takeoverRequested.current) return;
+      if (!composed) throw new Error('画布尚未就绪');
 
       if (composed.blob.size > PAGE_FILL_MAX_BYTES) {
         throw new AppError(
@@ -2219,6 +2355,24 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         );
       }
 
+      if (workflow) {
+        retainedPng.current = composed;
+        if (currentResultKey && canCache()) {
+          await composeCache.putResult(currentResultKey, composed.blob)
+            .then(() => setResultCachedAt(Date.now())).catch(() => undefined);
+        }
+        setPendingResultCache(false);
+        if (!deadline.current?.isPreparing()) return;
+        if (!composePlan) throw Error('缺少实际排版结果');
+        if (workflowTemplate !== templateKey || !await authorizeSelection()) throw Error('版式已更新，请重新生成主图');
+        await reportWorkflow('workflow-before-fill', undefined, {
+          templateId:composePlan.templateId,templateVersion:composePlan.templateVersion,
+        });
+        if (!deadline.current?.beginFill()) return;
+      }
+      const uploadStart = performance.now();
+      if (!await authorizeArtwork()) throw new Error('主图已变化或当前账号无法回填');
+      if (workflow && takeoverRequested.current) return;
       const response = await sendToBackground<PageFillResult>({
         type: 'REPLACE_PAGE_IMAGE',
         requestId: createRequestId('fill'),
@@ -2226,9 +2380,11 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
           sessionId: sessionId ?? '',
           dataUrl: composed.dataUrl,
           filename: composed.filename,
+          manualFill: manualTakeover,
           removeFirstImage,
         },
-      });
+      }).finally(() => reportTime('fill',uploadStart));
+      if (workflow && takeoverRequested.current) return;
       if (!response?.ok) {
         throw new AppError(ErrorCode.UNKNOWN, response?.error?.message ?? '回填失败');
       }
@@ -2244,6 +2400,12 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
       // overwritten an existing image"). Styling it as an error is deliberate —
       // this is the one outcome the user must not skim past.
       const warning = result.warnings[0];
+      if (workflow) {
+        if (warning || result.status !== 'success') throw new Error(warning || result.message);
+        // The background closes both original tabs after verifying submission.
+        await reportWorkflow('workflow-filled');
+        if (takeoverRequested.current) return;
+      }
       if (warning) {
         showNotice({ kind: 'error', text: `回填完成，但需确认：${warning}` });
       } else {
@@ -2253,24 +2415,98 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         });
       }
     } catch (error) {
+      if (workflow) {
+        if (takeoverRequested.current) return;
+        deadline.current?.stop();
+        resumeDraft.current = messageOf(error).includes('店铺核验暂停：');
+        setManualReason(messageOf(error));
+        await reportWorkflow('workflow-error', messageOf(error)).catch(() => undefined);
+      }
       showNotice({ kind: 'error', text: `回填失败：${messageOf(error)}` });
     } finally {
+      if (!resumeDraft.current) retainedPng.current = null;
       setFilling(false);
       dispatch({ type: 'SET_EXPORTING', exporting: false });
       // Releasing the hold only now is the whole point: the product page has
       // stopped being touched, so this tab is finally safe to close.
-      noteFillSettled();
+      if (!workflow && !manualTakeover) noteFillSettled();
     }
-  }, [composePng, noteFillSettled, removeFirstImage, sessionId, showNotice, startAutoClose]);
+  }, [authorizeArtwork, authorizeSelection, workflowTemplate, templateKey, canCache, cancelAutoLayout, composePng, noteFillSettled, removeFirstImage, sessionId, showNotice, startAutoClose, workflow, manualTakeover, reportTime, reportWorkflow, currentResultKey, composeCache, composePlan]);
+
+  useEffect(() => {
+    if (!workflow || windowPaused || workflowStarted.current) return;
+    const expired = autoGiveUpElapsed && (progress.active > 0 || progress.waiting > 0);
+    const matched = matchBrandByTitleDetailed(brands, session?.productTitle || '');
+    const brandLayerReady = !matched || document.layers.some(layer => layer.kind === 'brand' &&
+      layer.materialId === 'material-brand-' + matched.brand.id);
+    const missingLogo = brandLoadState === 'ready' && matched && !brandMaterials.some(
+      material => material.id === 'material-brand-' + matched.brand.id);
+    const error = fatalError || watermark.error ||
+      (brandLoadState === 'failed' || missingLogo ? '品牌商标素材未能读取' : '') ||
+      (progress.failed && !progress.active && !progress.waiting ? '部分商品素材抠图失败，请检查素材' : '') ||
+      (expired ? '抠图未在期限内完成' : '') ||
+      (autoPhase === 'done' && !composePlan ? composeError || '未生成新的主图' : '');
+    if (error) {
+      reportPreparationFailure(String(error));
+      return;
+    }
+    if (autoPhase !== 'done' || !composePlan) return;
+    if (recoveredLayoutOnly.current) {
+      deadline.current?.stop();
+      workflowStarted.current = true;
+      return;
+    }
+    const pictures = document.layers.filter((layer): layer is ImageLayer => layer.kind !== 'text' && layer.kind !== 'plate');
+    const watermarkReady = !watermark.loading && (!watermark.enabled || !watermark.activeId || (watermark.layer && watermark.image));
+    const phase = brandLoadState !== 'ready' || !brandLayerReady ? 'brand'
+      : !watermarkReady ? 'watermark'
+      : !pictures.length || pictures.some(layer => !imageForLayer(layer)) ? 'images' : 'export';
+    if (preparation.current !== phase) {
+      preparation.current = phase;
+      void reportWorkflow('workflow-preparation', undefined, {phase}).catch(() => undefined);
+    }
+    if (phase !== 'export') return;
+    workflowStarted.current = true;
+    void handleFillPage();
+  }, [workflow, windowPaused, progress, autoGiveUpElapsed, fatalError, autoPhase, composePlan, composeError,
+    brands, brandMaterials, brandLoadState, session, watermark, document.layers, imageForLayer, handleFillPage, reportPreparationFailure, reportWorkflow]);
+
+  useEffect(() => {
+    if (!workflow || !sessionId) return;
+    const resume = (message: {type?:string;sessionId?:string;editorTabId?:number}, sender: chrome.runtime.MessageSender,
+      respond: (reply: {ok:boolean;error?:string}) => void) => {
+      if (message?.type !== 'AIEE_RESUME_DRAFT' || message.sessionId !== sessionId ||
+          sender.id !== chrome.runtime.id || sender.tab || editorTab.current === undefined ||
+          message.editorTabId !== editorTab.current) return false;
+      if (!resumeDraft.current || filling || !retainedPng.current) {
+        respond({ok:false,error:'当前编辑器没有可继续回填的成品'});
+        return false;
+      }
+      resumeDraft.current = false;
+      deadline.current?.stop();
+      deadline.current = startPreparationDeadline(() => reportPreparationFailure('恢复回填超时'));
+      deadline.current.setPaused(windowPaused);
+      setManualReason('');
+      respond({ok:true});
+      void handleFillPage();
+      return false;
+    };
+    chrome.runtime.onMessage.addListener(resume);
+    return () => chrome.runtime.onMessage.removeListener(resume);
+  }, [workflow, windowPaused, sessionId, filling, handleFillPage, reportPreparationFailure]);
+
+  const manualControl = workflow && (
+    <button type="button" onClick={() => void takeOver(false).catch(() => undefined)}>转为手动编辑</button>
+  );
 
   if (!sessionId) {
     return <FatalScreen title="缺少 session 参数" detail="请从 AliExpress 商品页点击插件图标重新进入。" />;
   }
-  if (loading) {
-    return <FatalScreen title="正在加载会话…" detail="正在从本地读取原图与抠图结果。" />;
+  if (loading || (!canvasReady && !fatalError)) {
+    return <FatalScreen title="正在加载会话…" detail={manualTakeover ? '已切换至手动编辑' : manualReason || "正在从本地读取原图与抠图结果。"}>{manualControl}</FatalScreen>;
   }
   if (fatalError) {
-    return <FatalScreen title="无法打开编辑器" detail={fatalError} />;
+    return <FatalScreen title="无法打开编辑器" detail={manualReason || fatalError}>{manualControl}</FatalScreen>;
   }
 
   return (
@@ -2298,18 +2534,22 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
         onToggleWatermark={handleToggleWatermark}
         onSelectWatermark={watermark.selectWatermark}
         onClear={handleClear}
-        onExport={() => void handleExport()}
+        onExport={portrait => void handleExport(portrait)}
         removeFirstImage={removeFirstImage}
         onToggleRemoveFirstImage={setRemoveFirstImage}
-        onFillPage={() => void handleFillPage()}
+        onFillPage={() => workflow ? showNotice({kind: 'error', text: '自动任务由任务面板控制'}) : void handleFillPage()}
       />
 
       <div className="status-bar">
+        {manualControl}
+        {manualTakeover && <span role="status">已切换至手动编辑</span>}
+        {manualReason && <span role="alert">{manualReason}</span>}
         <div className="status-bar__progress">
           <span>
             抠图进度：{progress.success + progress.failed}/{progress.total}
           </span>
-          <span>成功 {progress.success}</span>
+          <span>复用 {cachedCutouts}</span>
+          <span>新抠成功 {Math.max(0, progress.success - cachedCutouts)}</span>
           <span>失败 {progress.failed}</span>
           <span>进行中 {progress.active}</span>
           <span>排队 {progress.waiting}</span>
@@ -2364,6 +2604,12 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
             templates={templateOptions}
             templateKey={templateKey}
             onTemplateChange={handleTemplateChange}
+            templateLocked={workflow}
+            allowTemplateChangeWhileBusy={manualTakeover}
+            onRefreshTemplates={workflow ? undefined : () => void refreshTemplates()}
+            templateSyncError={templateSyncError}
+            aiGeometry={aiGeometry}
+            onAiGeometryChange={setAiGeometry}
             background={backgroundOf(document)}
             onBackgroundChange={handleBackgroundChange}
             cutouts={cutouts}
@@ -2404,6 +2650,7 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
             selectedLayerId={state.selectedLayerId}
             selectionIsExplicit={selectionIsExplicit}
             onSelect={handleSelect}
+            onEditStart={manualTakeover ? cancelAutoLayout : undefined}
             onDragEnd={handleDragEnd}
             onTransformEnd={handleCommitLayer}
             handleRef={stageHandleRef}
@@ -2436,12 +2683,13 @@ export function App(): JSX.Element {  const sessionId = useMemo(() => new URLSea
   );
 }
 
-function FatalScreen({ title, detail }: { title: string; detail: string }): JSX.Element {
+function FatalScreen({ title, detail, children }: { title: string; detail: string; children?: React.ReactNode }): JSX.Element {
   return (
     <div className="editor">
       <div className="options">
         <h1>{title}</h1>
         <p className="hint">{detail}</p>
+        {children}
       </div>
     </div>
   );
