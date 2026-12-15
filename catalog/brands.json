@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "updatedAt": "2026-10-31",
+  "version": 5,
+  "updatedAt": "2026-12-15",
   "brands": [
     {
       "id": "animaster",
@@ -36,6 +36,17 @@
       "logo": {
         "file": "logos/dlx.png",
         "sha256": "b67145611f4dbf78ed34a3738c313ad2a4997f75bdd958cd4bab967a94f913aa"
+      }
+    },
+    {
+      "id": "dna",
+      "name": "DNA",
+      "keywords": [
+        "Dna"
+      ],
+      "logo": {
+        "file": "logos/dna.png",
+        "sha256": "a55a7e33db565fdb4ed6217ffeea2608115ccda18e31649310a4c1bc1758c75d"
       }
     },
     {

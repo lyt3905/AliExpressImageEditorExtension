@@ -60,6 +60,7 @@ catalog/
 | `shfiguarts` | SHF | SHF、S.H.Figuarts、SHFiguarts、S.H. Figuarts |
 | `hasbro` | 孩之宝 | 孩之宝、Hasbro |
 | `dlx` | DLX | DLX、DLX Collectible Figure |
+| `dna` | DNA | Dna |
 | `official-mosaic` | 官方马赛克 | （只做灯片，不参与标题匹配） |
 
 **只有 `keywords` 参与匹配（不分大小写），判据按"词"分两种**：
